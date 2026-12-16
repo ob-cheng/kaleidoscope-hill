@@ -36,7 +36,7 @@ scene.add(sun, sun.target, new THREE.HemisphereLight(0xbcd2ee, 0x37461a, 2.1));
 
 const camera = new THREE.PerspectiveCamera(27, 1, 0.1, 200); scene.add(camera);
 const chamber = createChamber(renderer, 1024);
-const { tube } = createKaleidoscope(); scene.add(tube);
+const { tube, wires } = createKaleidoscope(); scene.add(tube);
 const motes = createMotes();
 let meadow, post, size = new THREE.Vector2();
 
@@ -66,6 +66,8 @@ function resize() {
   post?.dispose(); post = createPost(renderer, size.x, size.y, q.taps, motes, chamber);
   post.U.tEye.value = plate; post.U.uBg.value = bg; post.U.uDark.value = dark; post.U.uExposure.value = EXPOSURE;
   camera.aspect = w / h; frame();
+  // the fine brass wires are 0.012 wide: once that is about a pixel they break up into orange dots, so leave them out
+  const pixel = 2 * rest.pos.distanceTo(rest.aim) * Math.tan(rest.fov * Math.PI / 360) / size.y; for (const x of wires) x.visible = pixel < 0.008;
 }
 
 // the resting shot: text above, kaleidoscope below. Narrow screens step back less.
@@ -150,7 +152,7 @@ function draw(clock, dt) {
   tmp.set(0, TUBE.y, 0).project(camera); U.uReveal.value.set(tmp.x * 0.5 + 0.5, tmp.y * 0.5 + 0.5, 2.5 * Math.pow(ramp(T, 6.9, 9.4), 1.6)); U.uGrass.value = smooth(clock, 6.3, 7.4); U.uTime.value = clock;
 
   const fogged = scene.fog.color.copy(night).lerp(mist, smooth(T, 6.2, 7.6)); U.uMistLin.value = fogged; renderer.setClearColor(fogged, 0);
-  g.uAspect.value = camera.aspect;
+  g.uAspect.value = camera.aspect; g.uPixel.value = 2 / size.y * smooth(T, 6.9, 8);   // only for the photoreal half; from afar it would bury the tube
   const day = smooth(T, 7, 9); motes.u.uTime.value = clock; motes.u.uCenter.value.set(cx, cz); motes.u.uAmount.value = smooth(T, 2.6, 4.4) * lerp(1, 0.12, day); motes.u.uColour.value.setRGB(1, lerp(0.8, 0.95, day), lerp(0.36, 0.75, day));
   vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); U.uInvVP.value.copy(vp).invert(); U.uPrevVP.value.copy(prevVP);
   U.uShutter.value = dt > 0 && T > 2 && T < END + 0.5 ? clamp(0.5 * (1 / 60) / dt * (dt * 60), 0, 0.6) : 0; prevVP.copy(vp);

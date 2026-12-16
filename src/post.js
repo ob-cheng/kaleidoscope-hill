@@ -79,10 +79,11 @@ export function createPost(renderer, W, H, taps, motes, chamber) {
   const blur = mat('uniform vec2 uDir; void main(){ vec3 a=vec3(0.); float w=0.; for(int i=-10;i<=10;i++){ float k=exp(-float(i*i)/40.); a+=texture2D(tC,vUv+uDir*float(i)/res*4.).rgb*k; w+=k; } gl_FragColor=vec4(a/w,1.); }');
 
   // per character cell: colour with the pale mist taken back out, then the lean of the grass
-  const cellMat = mat(/* glsl */`void main(){ vec2 c0=floor(gl_FragCoord.xy); vec3 c=vec3(0.),mx=vec3(0.);
+  const cellMat = mat(/* glsl */`void main(){ vec2 c0=floor(gl_FragCoord.xy); vec3 c=vec3(0.),mx=vec3(0.); float n=0., mist=0., here=0.;
     for(int y=0;y<3;y++) for(int x=0;x<3;x++){ vec2 uv=(c0+(vec2(x,y)+.5)/3.)*CELL*uScale/res; vec4 t=texture2D(tC,uv); vec3 s=t.rgb; float f=min(mistAt(uv),.97)*(1.-t.a);
-      s=max(s-uMistLin*f,0.)/(1.-f)*smoothstep(.72,.25,f); s=max(s-max(s.b-.4*s.g,0.)*1.67*step(.06,f),0.); s=min(s,vec3(1.6)); c+=s/9.; mx=max(mx,s); }
-    gl_FragColor=vec4(mix(c,mx,.35),mistAt((c0+.5)*CELL*uScale/res)); }`);
+      s=max(s-uMistLin*f,0.)/(1.-f)*smoothstep(.72,.25,f); s=max(s-max(s.b-.4*s.g,0.)*1.67*step(.06,f),0.); s=min(s,vec3(1.6));
+      if(t.a<.34){ c+=s; mx=max(mx,s); n++; mist+=mistAt(uv); if(x==1&&y==1) here=1.; } }   // solid things are not drawn in strokes: keep their colour and distance out
+    gl_FragColor=n<1.?vec4(-1.,0.,0.,0.):vec4(mix(c/n,mx,.35),here>0.?mistAt((c0+.5)*CELL*uScale/res):mist/n); }`);
   const dirMat = mat(/* glsl */`void main(){ vec2 c0=floor(gl_FragCoord.xy); vec3 T=vec3(0.);
     for(int y=0;y<3;y++) for(int x=0;x<3;x++){ vec4 t=texture2D(tC,(c0+(vec2(x,y)+.5)/3.)*CELL*uScale/res);
       if(t.a>.01&&t.a<.31){ float a=(t.a-.02)/.28*6.2831853, w=.05+luma(t.rgb); T+=vec3(cos(a),sin(a),1.)*w; } }   // doubled angle; bright blades lead
@@ -97,7 +98,7 @@ export function createPost(renderer, W, H, taps, motes, chamber) {
       float k=clamp((uReveal.z-d-rag)/.24,0.,1.); if(uReveal.z<=0.) k=0.;
       vec3 o=real; float m0=mistAt(vUv);
       if(k<1.){
-        vec4 c=texture2D(tCell,(cl+.5)/uGrid); float mist=c.a;
+        vec4 c=texture2D(tCell,(cl+.5)/uGrid); float mist=c.a; if(c.r<0.){ mask=1.; c.r=0.; }   // no grass in this cell: show what is there
         vec3 T=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) T+=texture2D(tDir,(cl+.5+vec2(x,y))/uGrid).xyz*exp(-float(x*x+y*y)*.5);
         float coh=length(T.xy)/max(T.z,1e-5), th=.5*atan(T.y,T.x); th=floor(th/(3.14159265/12.)+.5)*(3.14159265/12.);
         vec3 g3=film(pow(c.rgb*uExposure*1.62*vec3(.84,1.02,.88),vec3(1.5))); vec2 dr=vec2(cos(th),sin(th)); float v=pow(luma(g3),.62);

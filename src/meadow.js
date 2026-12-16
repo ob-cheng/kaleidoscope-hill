@@ -112,16 +112,26 @@ float aoAt(vec3 p, vec3 root, float tubeD){
 }`;
 
 const BLADE = /* glsl */`
-uniform float uWidth;
+// 0 when the blade runs through the inside of the tube: its tip would come out of the lacquer as a loose flake
+float clearOfTube(Plant P){
+  vec3 ab=uTubeB-uTubeA; float l=9.;
+  for(int i=1;i<=6;i++){ vec3 p=bez(P,float(i)/6.); float s=dot(p-uTubeA,ab)/dot(ab,ab); if(s>0.&&s<1.) l=min(l,length(p-uTubeA-ab*s)); }
+  return smoothstep(.68,.8,l/uTubeR);
+}
+uniform float uWidth, uPixel;
 void build(out vec3 P3, out vec3 N3){
   float side = position.x, t = position.y;
   Plant P = plant(.75,1.75,1.05,.62);
-  vec3 p = bez(P,t), T = bezT(P,t);
+  float whole = P.tubeD<3.2 ? clearOfTube(P) : 1.;         // such a blade draws back to its root; thinning it would leave dashes
+  vec3 p = bez(P,t*whole), T = bezT(P,t*whole);
   float tw = (aRnd.z-.5)*2.2;
   vec3 s0 = vec3(-P.dir.y,0.,P.dir.x);
   vec3 S = normalize(s0*cos(tw)+cross(T,s0)*sin(tw));
-  float w = uWidth*mix(.55,1.25,aRnd.w)*(1.-pow(t,2.2))*mix(.7,1.,smoothstep(0.,.25,t))*P.vis;
+  float w = uWidth*mix(.55,1.25,aRnd.w)*(1.-pow(t,2.2))*mix(.7,1.,smoothstep(0.,.25,t))*P.vis*step(.01,whole);
   p += S*side*w;
+  // beside the tube, never thinner than a pixel: finer tips break up into bright specks against its shadow and lacquer
+  float close = (1.-smoothstep(2.4,3.2,P.tubeD))*step(projectionMatrix[2][3],-.5)*P.vis*step(.01,whole);   // not in the shadow map
+  if(close>0.){ vec3 V=cameraPosition-p, F=normalize(cross(T,V)); float seen=dot(S,F); p += F*(seen<0.?-1.:1.)*side*close*max(.5*uPixel*length(V)/projectionMatrix[1][1]-w*abs(seen),0.); }
   vec3 N = normalize(cross(S,T) + S*side*.55);
   float dry = step(.945,aRnd.w);
   float hue = P.clump*.6+vn(P.root.xz*.22)*.6+aRnd.x*.35;
@@ -308,7 +318,7 @@ export function createMeadow({ density = 1, near = 7, far = 4 } = {}) {
     uTime: { value: 0 }, uWind: { value: 0.75 }, uCenter: { value: new THREE.Vector2() },
     uTubeA: { value: new THREE.Vector3(-axis.x, TUBE.y - TUBE.pitch * TUBE.half, -axis.z) },
     uTubeB: { value: new THREE.Vector3(axis.x, TUBE.y + TUBE.pitch * TUBE.half, axis.z) },
-    uTubeR: { value: TUBE.r }, uBrush: { value: new THREE.Vector4(0, 0, 0, 1.4) }, uAspect: { value: 1.78 },
+    uTubeR: { value: TUBE.r }, uBrush: { value: new THREE.Vector4(0, 0, 0, 1.4) }, uAspect: { value: 1.78 }, uPixel: { value: 0 },
   };
   const add = (geo, n, seed, u, body, shadow = true) => {
     const uniforms = { ...shared }; for (const k in u) uniforms[k] = { value: u[k] };

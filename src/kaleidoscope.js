@@ -66,7 +66,8 @@ export function createKaleidoscope() {
   const add = (geo, mat, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.receiveShadow = shadow; tube.add(m); return m; };
 
   const brassRough = tex(smudges(512, 512, 70, 150, false), false, 3);
-  const brass = new THREE.MeshPhysicalMaterial({ color: 0xc2913f, metalness: 1, roughness: 0.62, roughnessMap: brassRough, envMapIntensity: 1.15 });
+  // both sides: the open end and the glass let you see the rings from inside
+  const brass = new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, color: 0xc2913f, metalness: 1, roughness: 0.62, roughnessMap: brassRough, envMapIntensity: 1.15 });
   const lacquerGrain = tex(smudges(1024, 512, 120, 200, true), false, 2);
   const lacquerColour = tex(canvas(1024, 512, (g, w, h) => {
     g.fillStyle = '#8f0d17'; g.fillRect(0, 0, w, h);
@@ -81,6 +82,10 @@ export function createKaleidoscope() {
   const gilt = new THREE.MeshPhysicalMaterial({ map: oCol, metalness: 1, metalnessMap: oMet, roughness: 1, roughnessMap: oMet, bumpMap: oBump, bumpScale: 1.4, clearcoat: 0.5, clearcoatRoughness: 0.2 });
   const engraved = brass.clone(); engraved.bumpMap = tex(canvas(1024, 256, engraving), false, 4); engraved.bumpScale = 2.2;
 
+  const bore = brass.clone(); bore.color.multiplyScalar(0.22);          // the inside of the open end: dull, or the sun on it reads as a loose gold chip
+  // cast shadows from the sunny side: the far side is so close to the rings that sunlight leaked on to their undersides as orange dots
+  for (const m of [brass, engraved, lacquer, gilt]) m.shadowSide = THREE.FrontSide;
+
   // body
   const r0 = 0.3;
   add(lathe([[at(0.315), r0], [at(0.57), r0]]), lacquer); add(lathe([[at(0.615), r0], [at(0.892), r0]]), lacquer);
@@ -93,9 +98,9 @@ export function createKaleidoscope() {
   ring(0.2, 0.222, r0 + 0.034); ring(0.224, 0.248, r0 + 0.022);        // behind the chamber
   ring(0.0, 0.032, r0 + 0.034); ring(0.034, 0.048, r0 + 0.02);         // front bezel
   ring(0.95, 0.972, r0 + 0.02); ring(0.974, 1.0, r0 + 0.034);
-  add(lathe([[at(0.0), 0.262], [at(0.0), r0 + 0.02]]), brass); add(lathe([[at(0.0), 0.262], [at(0.05), 0.262]]), brass);
+  add(lathe([[at(0.0), 0.262], [at(0.0), r0 + 0.02]]), brass); add(lathe([[at(0.0), 0.262], [at(0.05), 0.262]]), bore);
   add(lathe([[at(1.0), 0.09], [at(1.0), r0 + 0.02]]), brass);
-  for (const a of [0.011, 0.209, 0.986]) add(new THREE.TorusGeometry(r0 + 0.034, 0.006, 8, 160).rotateY(Math.PI / 2).translate(at(a), 0, 0), brass);
+  const wires = [0.011, 0.986].map((a) => add(new THREE.TorusGeometry(r0 + 0.034, 0.006, 8, 160).rotateY(Math.PI / 2).translate(at(a), 0, 0), brass));
 
   // chamber: mirror floor behind, beads, then glass that only adds reflections
   add(new THREE.CircleGeometry(0.29, 64).rotateY(-Math.PI / 2).translate(at(0.205), 0, 0), new THREE.MeshPhysicalMaterial({ color: 0x8f9499, metalness: 1, roughness: 0.22 }));
@@ -105,7 +110,7 @@ export function createKaleidoscope() {
   const g2 = add(new THREE.CircleGeometry(0.265, 96).rotateY(-Math.PI / 2).translate(at(0.012), 0, 0), glass, false); g2.renderOrder = 3;
 
   tube.position.y = TUBE.y; tube.rotation.set(0, TUBE.yaw, TUBE.pitch, 'YXZ');
-  return { tube, beads };
+  return { tube, beads, wires };
 }
 
 const GEMS = [0xe01b2e, 0x1557d6, 0xf2b705, 0x0fa35a, 0xff6a13, 0x8a2be2, 0x12b5cb, 0xff3d8b, 0xf7f3e8, 0x0b2f9e, 0xd9f043];
