@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kaleido 万花筒 — Turn the world. See it new.</title>
+<meta name="claude:search" content="A cinematic landing page for Kaleido 万花筒, a brand and design studio. A short 3D intro plays on load: a boy on a green hilltop lifts a kaleidoscope, the camera dives into its mirrored pattern, then cranes back to reveal the hill and the headline. Grainy stippled film look, blue sky, green grass. A hero intro, animated website header, kaleidoscope brand reveal.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&family=Inter:wght@400;500&family=Noto+Serif+SC:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root { --sky: #5384c4; --ink: #17305a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sky); color: #fff;
+    font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  a { color: inherit; text-decoration: none; }
+
+  .nav { position: fixed; top: 0; left: 0; right: 0; z-index: 2; display: grid;
+    grid-template-columns: 1fr auto 1fr; align-items: center;
+    padding: 30px clamp(20px, 9.5vw, 136px); }
+  .brand { font-family: "Cormorant Garamond", serif; font-size: 22px; letter-spacing: .01em;
+    display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+  .brand .zh { font-family: "Noto Serif SC", serif; font-size: 12px; letter-spacing: .3em; opacity: .8; }
+  .links { display: flex; gap: 30px; font-size: 13.5px; }
+  .links a { opacity: .92; transition: opacity .2s; }
+  .links a:hover { opacity: .65; }
+  .cta { justify-self: end; background: #fff; color: var(--ink); font-size: 13px; font-weight: 500;
+    padding: 9px 14px; border-radius: 2px; }
+
+  .hero { position: fixed; z-index: 2; left: 50%; top: 18.5vh; transform: translateX(-50%);
+    width: min(92vw, 760px); text-align: center; }
+  h1 { margin: 0; font-family: "Cormorant Garamond", serif; font-weight: 500;
+    font-size: clamp(52px, 7.4vw, 112px); line-height: .98; letter-spacing: -.012em;
+    text-shadow: 0 1px 30px rgba(30, 60, 120, .18); }
+  h1 span { display: block; }
+  .hero p { margin: 30px auto 0; max-width: 470px; font-size: 15px; line-height: 1.55; color: rgba(255,255,255,.94); }
+  .btns { margin-top: 30px; display: flex; gap: 8px; justify-content: center; }
+  .btn { font-size: 13.5px; font-weight: 500; padding: 11px 16px; border-radius: 2px; }
+  .btn.solid { background: #fff; color: var(--ink); }
+  .btn.ghost { background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); backdrop-filter: blur(6px); }
+
+  /* intro text: blur-in, staggered */
+  .r { opacity: 0; filter: blur(14px); transform: translateY(14px);
+    transition: opacity 1.4s cubic-bezier(.2,.7,.2,1), filter 1.6s cubic-bezier(.2,.7,.2,1), transform 1.6s cubic-bezier(.2,.7,.2,1);
+    transition-delay: var(--d, 0s); }
+  .show .r { opacity: 1; filter: blur(0); transform: none; }
+  .instant .r { transition: none; }
+
+  @media (max-width: 760px) {
+    .links { display: none; }
+    .nav { grid-template-columns: 1fr auto; }
+    .hero { top: 16vh; }
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<header class="nav">
+  <a class="brand" id="replay" href="#" title="Replay intro"><span>Kaleido</span><span class="zh">万花筒</span></a>
+  <nav class="links"><a href="#">Work</a><a href="#">Services</a><a href="#">Studio</a><a href="#">Journal</a></nav>
+  <a class="cta" href="#">Let’s talk</a>
+</header>
+
+<main class="hero">
+  <h1><span class="r" style="--d:0s">Turn the world.</span> <span class="r" style="--d:.18s">See it new.</span></h1>
+  <p class="r" style="--d:.5s">Kaleido 万花筒 is a brand and design studio. We turn familiar things a few degrees, until they become something no one has seen before.</p>
+  <div class="btns r" style="--d:.72s"><a class="btn solid" href="#">Start a project</a><a class="btn ghost" href="#">See our work</a></div>
+</main>
+
+<script>/* if WebGL or three.js never arrives, still show the page */ setTimeout(() => { if (!window.__kaleido) document.body.classList.add('show'); }, 4000);</script>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+
+/* ───────── timeline (seconds) ───────── */
+const TEXT_AT = 6.4, END = 8.6;
+const qs = new URLSearchParams(location.search);
+const FREEZE = qs.has('t') ? parseFloat(qs.get('t')) : null;   // ?t=3.2 freezes a frame (for review)
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (FREEZE !== null || REDUCED) document.body.classList.add('instant');
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const clamp01 = x => Math.min(1, Math.max(0, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const easeIO = t => (t = clamp01(t), t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const easeIn = t => Math.pow(clamp01(t), 2.2);
+
+/* ───────── deterministic noise ───────── */
+let seed = 7;
+const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const h2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+function vnoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = h2(xi, yi), b = h2(xi + 1, yi), c = h2(xi, yi + 1), d = h2(xi + 1, yi + 1);
+  return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 2 - 1;
+}
+const fbm = (x, y) => { let s = 0, a = .5, f = 1; for (let i = 0; i < 5; i++) { s += a * vnoise(x * f, y * f); f *= 2.03; a *= .5; } return s; };
+
+/* the hill: one soft grassy dome rising out of rolling land */
+function H(x, z) {
+  const r = Math.hypot(x, z);
+  let h = 36 * Math.exp(-(r * r) / (2 * 24 * 24));
+  h += 9 * Math.exp(-((x - 26) ** 2 + (z + 18) ** 2) / (2 * 16 * 16));
+  h += fbm(x * .008 + 3.1, z * .008 - 7.4) * 24 * sstep(30, 140, r);
+  h += fbm(x * .06, z * .06) * 1.1 * sstep(3, 10, r);
+  return h;
+}
+const S = V(0, H(0, 0), 0);   // summit, where the boy stands
+
+/* ───────── renderer ───────── */
+const canvas = document.getElementById('gl');
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); }
+catch (e) { document.body.classList.add('show', 'instant'); throw e; }
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const skyTop = new THREE.Color('#3d6fb6'), skyHor = new THREE.Color('#a8c7ea');
+scene.fog = new THREE.Fog(skyHor, 160, 820);
+
+const camA = new THREE.PerspectiveCamera(36, 1, .01, 3000);   // the "film" camera
+const camB = new THREE.PerspectiveCamera(58, 1, .05, 3000);   // what the boy sees through the kaleidoscope
+
+/* sky dome */
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { top: { value: skyTop }, hor: { value: skyHor } },
+  vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader: `uniform vec3 top, hor; varying vec3 vP;
+    void main(){ float y = normalize(vP).y; gl_FragColor = vec4(mix(hor, top, smoothstep(-.02, .45, y)), 1.); }`
+})));
+
+/* light: late-afternoon sun from the front-right */
+const sunDir = V(40, 42, 30).normalize();
+scene.add(new THREE.HemisphereLight('#cfe0ff', '#5d7a34', 1.55));
+const sun = new THREE.DirectionalLight('#fff0d8', 2.6);
+sun.position.copy(S).addScaledVector(sunDir, 60);
+sun.target.position.copy(S);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 20, far: 100 });
+sun.shadow.bias = -.0004; sun.shadow.normalBias = .02;
+scene.add(sun, sun.target);
+
+/* ───────── terrain (vertices packed densely near the summit) ───────── */
+{
+  const N = 380, R = 950, geo = new THREE.PlaneGeometry(2, 2, N, N);
+  geo.rotateX(-Math.PI / 2);
+  const p = geo.attributes.position, col = new Float32Array(p.count * 3);
+  const warp = s => R * (.055 * s + .945 * s * s * s);
+  const cLow = new THREE.Color('#2e5a26'), cMid = new THREE.Color('#5a9634'), cHi = new THREE.Color('#93c255'),
+        cDry = new THREE.Color('#b8c26a'), c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const x = warp(p.getX(i)), z = warp(p.getZ(i)), y = H(x, z);
+    p.setXYZ(i, x, y, z);
+    c.copy(cLow).lerp(cMid, sstep(-4, 26, y));
+    c.lerp(cHi, sstep(-.1, .7, fbm(x * .05, z * .05)) * .55);
+    c.lerp(cDry, sstep(.3, .7, fbm(x * .013 + 9, z * .013)) * .45);
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  m.receiveShadow = true;
+  scene.add(m);
+}
+
+/* ───────── grass blades that sway ───────── */
+const uTime = { value: 0 };
+{
+  const BH = .26, geo = new THREE.PlaneGeometry(.05, BH, 1, 4);
+  geo.translate(0, BH / 2, 0);
+  const bp = geo.attributes.position, grad = [];
+  for (let i = 0; i < bp.count; i++) { const t = bp.getY(i) / BH; bp.setX(i, bp.getX(i) * (1 - t * .9)); const g = .38 + .62 * t; grad.push(g, g, g); }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(grad, 3));
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uTime = uTime;
+    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `
+      vec3 transformed = vec3(position);
+      float hh = position.y / ${BH.toFixed(2)};
+      vec3 ip = instanceMatrix[3].xyz;
+      float w = sin(uTime * 1.6 + ip.x * .35 + ip.z * .22) * .6 + sin(uTime * 3.3 + ip.x * 1.7 + ip.z) * .25;
+      transformed.x += w * hh * hh * .08;
+      transformed.z += w * hh * hh * .04;`);
+  };
+  const COUNT = 46000, mesh = new THREE.InstancedMesh(geo, mat, COUNT);
+  const greens = ['#4d8a2c', '#66a53a', '#86bb47', '#3e7426', '#a3c95a', '#5d9c33'].map(h => new THREE.Color(h));
+  const o = new THREE.Object3D();
+  for (let i = 0; i < COUNT; i++) {
+    const r = .28 + 15 * Math.sqrt(rand()), a = rand() * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r;
+    o.position.set(x, H(x, z) - .02, z);
+    o.rotation.set((rand() - .5) * .35, rand() * Math.PI, (rand() - .5) * .35);
+    const s = (.55 + rand() * .9) * (rand() < 1 - sstep(6, 15, r) ? 1 : 0); // thin out toward the edge
+    o.scale.set(s ? 1 : 0, s, s ? 1 : 0);
+    o.updateMatrix(); mesh.setMatrixAt(i, o.matrix);
+    mesh.setColorAt(i, greens[(rand() * greens.length) | 0]);
+  }
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+}
+
+/* ───────── wildflowers: the colour the kaleidoscope multiplies ───────── */
+{
+  const COUNT = 5600, mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.04, 0), new THREE.MeshLambertMaterial(), COUNT);
+  const cols = ['#fff6e6', '#ffd23f', '#ff8fb3', '#b59cff', '#ff6b4a', '#fff6e6', '#ffd23f'].map(h => new THREE.Color(h));
+  const o = new THREE.Object3D();
+  for (let i = 0; i < COUNT; i++) {
+    const r = i < 2000 ? 1.2 + 8 * rand() : 2.2 + 30 * Math.pow(rand(), .8), a = rand() * Math.PI * 2;
+    // flowers grow in drifts, not evenly
+    const x = Math.cos(a) * r, z = Math.sin(a) * r, patch = fbm(x * .12 + 4, z * .12);
+    if (patch < -.05 && rand() > .25) { o.scale.setScalar(0); }
+    else { o.scale.setScalar(.7 + rand() * .6 + r * .035); }
+    o.position.set(x, H(x, z) + .1 + rand() * .14, z);
+    o.updateMatrix(); mesh.setMatrixAt(i, o.matrix);
+    mesh.setColorAt(i, cols[(rand() * cols.length) | 0]);
+  }
+  scene.add(mesh);
+}
+
+/* ───────── scattered trees on the lower land ───────── */
+{
+  const COUNT = 260;
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(.22, .34, 2.6, 6), new THREE.MeshLambertMaterial({ color: '#6b4a30' }), COUNT);
+  const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.1, 1), new THREE.MeshLambertMaterial({ color: '#ffffff' }), COUNT * 2);
+  const tones = ['#2f5f2a', '#3d7330', '#2a4f26', '#4f8638'].map(h => new THREE.Color(h));
+  const o = new THREE.Object3D();
+  for (let i = 0; i < COUNT; i++) {
+    const r = 58 + rand() * 460, a = rand() * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r, y = H(x, z), s = .7 + rand() * 1.1;
+    o.position.set(x, y + 1.2 * s, z); o.rotation.set(0, rand() * 6, 0); o.scale.setScalar(s); o.updateMatrix(); trunks.setMatrixAt(i, o.matrix);
+    for (let k = 0; k < 2; k++) {
+      o.position.set(x + (rand() - .5) * 1.4 * s, y + (3.1 + k * 1.5) * s, z + (rand() - .5) * 1.4 * s);
+      o.scale.set(s * (1 - k * .3), s * (1 - k * .3) * 1.1, s * (1 - k * .3)); o.updateMatrix();
+      crowns.setMatrixAt(i * 2 + k, o.matrix); crowns.setColorAt(i * 2 + k, tones[(rand() * 4) | 0]);
+    }
+  }
+  scene.add(trunks, crowns);
+}
+
+/* ───────── clouds: soft billboards that drift ───────── */
+const clouds = new THREE.Group();
+{
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const g = cv.getContext('2d'), grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(.55, 'rgba(255,255,255,.55)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, fog: false, depthWrite: false, transparent: true, opacity: .8 });
+  const spots = [];
+  for (let i = 0; i < 9; i++) spots.push([-500 + i * 125 + rand() * 50, -4 + rand() * 12, -430 - rand() * 220]);   // low band behind the hill
+  for (let i = 0; i < 6; i++) spots.push([(i % 2 ? 1 : -1) * (310 + rand() * 220), 50 + rand() * 80, -330 - rand() * 280]); // tall ones, off-frame sides
+  for (const [x, y, z] of spots) {
+    const n = 5 + (rand() * 5 | 0), w = 28 + rand() * 36;
+    for (let j = 0; j < n; j++) {
+      const s = new THREE.Sprite(mat), k = (.5 + rand() * .7) * w;
+      s.position.set(x + (rand() - .5) * w * 1.8, S.y + y + (rand() - .3) * w * .25, z + (rand() - .5) * 20);
+      s.scale.set(k * 1.6, k * .5, 1);
+      clouds.add(s);
+    }
+  }
+  scene.add(clouds);
+}
+
+/* ───────── the boy (faces local +Z) ───────── */
+const boy = new THREE.Group();
+const scope = new THREE.Group();
+const arms = [], eyes = [];
+{
+  const M = c => new THREE.MeshLambertMaterial({ color: c });
+  const jacket = M('#e4553a'), pants = M('#2b3c6c'), skin = M('#f3c3a0'), hat = M('#f6c443'), shoe = M('#f4f0e6'), dark = M('#3b2c24');
+  const add = (geo, mat, x, y, z, parent = boy) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
+  for (const sx of [-1, 1]) {
+    add(new THREE.CapsuleGeometry(.065, .24, 4, 10), pants, sx * .075, .2, 0);
+    add(new THREE.BoxGeometry(.11, .07, .19), shoe, sx * .075, .035, .03);
+  }
+  add(new THREE.CapsuleGeometry(.15, .18, 6, 18), jacket, 0, .58, 0);
+  add(new THREE.CylinderGeometry(.07, .08, .06, 14), jacket, 0, .82, 0);       // collar
+  add(new THREE.SphereGeometry(.17, 28, 20), skin, 0, .98, 0);                 // head
+  add(new THREE.SphereGeometry(.182, 28, 14, 0, Math.PI * 2, 0, Math.PI * .5), hat, 0, 1.035, -.01); // beanie
+  const brim = add(new THREE.TorusGeometry(.172, .032, 10, 28), hat, 0, 1.04, -.01); brim.rotation.x = Math.PI / 2;
+  add(new THREE.SphereGeometry(.052, 14, 10), shoe, 0, 1.23, -.02);              // pom-pom
+  add(new THREE.SphereGeometry(.024, 10, 8), skin, 0, .94, .168);               // nose
+  for (const sx of [-1, 1]) { const e = add(new THREE.SphereGeometry(.021, 10, 8), dark, sx * .066, .975, .152); e.scale.z = .5; eyes.push(e); }
+  for (const sx of [-1, 1]) { const ck = add(new THREE.SphereGeometry(.032, 10, 8), M('#f29a8c'), sx * .1, .925, .125); ck.scale.z = .5; }
+  const mouth = add(new THREE.TorusGeometry(.03, .007, 6, 12, Math.PI), dark, 0, .9, .158); mouth.rotation.z = Math.PI;
+
+  // arms: shoulder groups that aim at a hand target; limb stretches to reach
+  for (const sx of [-1, 1]) {
+    const sh = new THREE.Group(); sh.position.set(sx * .17, .76, 0); boy.add(sh);
+    const limb = new THREE.Group(); sh.add(limb);
+    const a = add(new THREE.CapsuleGeometry(.05, .26, 4, 10), jacket, 0, 0, .18, limb); a.rotation.x = Math.PI / 2;
+    add(new THREE.SphereGeometry(.052, 12, 10), skin, 0, 0, .36, limb);
+    arms.push({ sh, limb, sx });
+  }
+
+  // kaleidoscope: brass tube, painted rings, glass at the object end (+Z)
+  const tube = add(new THREE.CylinderGeometry(.043, .05, .32, 24), M('#c9a14a'), 0, 0, 0, scope); tube.rotation.x = Math.PI / 2;
+  [['#2fb3a6', -.07], ['#e84d8a', .0], ['#6f5bd6', .07]].forEach(([c, z]) => {
+    const ring = add(new THREE.CylinderGeometry(.049, .049, .032, 24), M(c), 0, 0, z, scope); ring.rotation.x = Math.PI / 2;
+  });
+  const glass = add(new THREE.CircleGeometry(.04, 28), new THREE.MeshBasicMaterial({ color: '#bfe4ff' }), 0, 0, .161, scope);
+  const eyepiece = add(new THREE.CylinderGeometry(.03, .03, .02, 16), dark, 0, 0, -.165, scope); eyepiece.rotation.x = Math.PI / 2;
+  boy.add(scope);
+}
+const FACE = V(-.93, 0, .37).normalize();
+boy.position.copy(S);
+boy.rotation.y = Math.atan2(FACE.x, FACE.z);
+scene.add(boy);
+
+const poseChest = { p: V(-.02, .6, .27), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(.95, .15, 0)) };
+const poseEye = { p: V(-.062, .985, .33), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(.06, 0, 0)) };
+const LENS_R = .04;
+
+function poseBoy(t) {
+  const u = easeIO((t - .55) / 1.15);                 // lifts the kaleidoscope to his eye
+  scope.position.lerpVectors(poseChest.p, poseEye.p, u);
+  scope.quaternion.slerpQuaternions(poseChest.q, poseEye.q, u);
+  const spin = Math.max(0, t - 1.4) * .9;             // he slowly turns it
+  scope.rotateZ(spin);
+  eyes[1].scale.y = 1 - .75 * u;   // the free eye squints
+  boy.position.y = S.y + Math.sin(t * 1.9) * .006;    // breathing
+  scope.updateMatrix();
+}
+// right hand near the eyepiece, left hand cradling the far end; limbs stretch to reach
+function aimLimbs() {
+  for (const { sh, limb, sx } of arms) {
+    const target = (sx < 0 ? V(0, -.045, -.1) : V(0, -.05, .07)).applyMatrix4(scope.matrix);
+    limb.scale.z = target.distanceTo(sh.position) / .36;
+    boy.updateMatrixWorld(true);
+    limb.lookAt(boy.localToWorld(target));
+  }
+}
+
+/* ───────── render targets + the dot/kaleidoscope pass ───────── */
+const rtOpts = { type: THREE.HalfFloatType, samples: 4, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true };
+const rtA = new THREE.WebGLRenderTarget(4, 4, rtOpts), rtB = new THREE.WebGLRenderTarget(4, 4, rtOpts);
+
+const post = new THREE.ShaderMaterial({
+  depthTest: false, depthWrite: false,
+  uniforms: {
+    tA: { value: rtA.texture }, tB: { value: rtB.texture }, rtRes: { value: new THREE.Vector2() }, cell: { value: 2 },
+    aspect: { value: 1 }, time: { value: 0 }, k: { value: 0 }, mixB: { value: 0 }, rot: { value: 0 }, kc: { value: new THREE.Vector2(.5, .5) },
+    irisR: { value: 0 }, irisC: { value: new THREE.Vector2(.5, .5) }, grain: { value: 1 }, reveal: { value: 1 },
+    flatSky: { value: new THREE.Vector3(.33, .52, .77) }
+  },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+  fragmentShader: `
+    uniform sampler2D tA, tB; uniform vec2 rtRes, kc, irisC; uniform vec3 flatSky;
+    uniform float cell, aspect, time, k, mixB, rot, irisR, grain, reveal;
+    float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); } // hash12, Dave Hoskins
+    vec3 tex(sampler2D t, vec2 uv){ uv = 1. - abs(1. - mod(uv, 2.)); return texture2D(t, clamp(uv, .001, .999)).rgb; }
+    // polar fold into 6 mirrored wedges, then two more mirror passes so the
+    // wedge tiles outward like a real three-mirror scope
+    vec2 kal(vec2 uv){
+      vec2 p = (uv - kc) * vec2(aspect, 1.);
+      float r = length(p), a = atan(p.y, p.x) + rot, s = 6.2831853 / 6.;
+      a = mod(a, s); a = abs(a - .5 * s);
+      p = vec2(cos(a), sin(a)) * r;
+      float c = cos(rot * .7 + .5), si = sin(rot * .7 + .5);
+      for (int i = 0; i < 2; i++) { p = abs(p - vec2(.28, .0)); p = mat2(c, -si, si, c) * p; }
+      return kc + p * .85 / vec2(aspect, 1.);
+    }
+    vec3 hue(float h){ return .5 + .5 * cos(6.2831853 * (h + vec3(0., .33, .67))); }
+    void main(){
+      vec2 c2 = floor(gl_FragCoord.xy / cell);
+      vec2 uv = (c2 + .5) / rtRes;
+      vec2 ku = kal(uv);
+      vec3 a = tex(tA, mix(uv, ku, k));
+      vec3 b = tex(tB, ku);
+      vec2 d = (uv - irisC) * vec2(aspect, 1.); float rr = length(d);
+      float lens = irisR > 0. ? 1. - smoothstep(irisR * .9, irisR, rr) : 0.;
+      float inK = max(mixB, lens);
+      vec3 col = mix(a, b, inK);
+      // prismatic rim on the lens glass
+      if (irisR > 0.) {
+        float ring = smoothstep(irisR * .78, irisR * .9, rr) * (1. - smoothstep(irisR * .9, irisR * 1.02, rr));
+        col = mix(col, hue(atan(d.y, d.x) / 6.2831853 * 2. + time * .3), ring * .7 * (1. - mixB));
+      }
+      // inside the kaleidoscope: richer colour + soft tube vignette
+      float kk = max(inK, k);
+      float rc = length((uv - kc) * vec2(aspect, 1.));
+      col = mix(col, col * (1. - .45 * smoothstep(.35, 1.05, rc)), max(mixB, k) * .9);
+      float l0 = dot(col, vec3(.2126, .7152, .0722));
+      col = mix(vec3(l0), col, 1. + .55 * kk);
+      vec3 glass = hue(rc * 1.3 - rot * .15 + atan(uv.y - kc.y, (uv.x - kc.x) * aspect) / 6.2831853 * 6.);
+      col = mix(col, col * (.35 + glass * 1.35), .62 * max(mixB, lens));
+      col = max(col, 0.);
+      col = pow(col, vec3(1. / 2.2));                      // linear -> display
+      // grade: shadows drift toward the sky's blue, like light in thin air
+      float l = dot(col, vec3(.299, .587, .114));
+      col = mix(col, col * vec3(.78, .88, 1.18) + vec3(0., .01, .04), (1. - l) * .55);
+      // stipple: random threshold on brightness. Bright areas break into light specks,
+      // shadows into darker ones; every dot keeps its area's hue (like the reference film)
+      float n = hash(c2 + floor(time * 12.) * step(.02, grain) * vec2(17.13, 31.7));
+      float L = mix(12., 5., grain);
+      col = floor(col * L + n) / L;
+      float lum = dot(col, vec3(.299, .587, .114));
+      float hiP = smoothstep(.45, 1., lum) * (.07 + .8 * grain);
+      float loP = (1. - smoothstep(.0, .5, lum)) * (.08 + .3 * grain);
+      float n2 = hash(c2 * 1.37 + 9.1 + floor(time * 12.) * step(.02, grain) * vec2(5.3, 2.9));
+      if (n2 < hiP) col = mix(col, vec3(1., .985, .95), .22 + .58 * grain);
+      else if (n2 > 1. - loP) col *= vec3(.72, .78, .92);
+      // opening: dots appear one by one out of a flat sky
+      col = mix(flatSky, col, step(hash(c2 * 1.731 + 3.1), reveal));
+      gl_FragColor = vec4(col, 1.);
+    }`
+});
+const postScene = new THREE.Scene(), postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post));
+
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, 2), w = innerWidth, h = innerHeight;
+  renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
+  const cell = 2 * dpr, rw = Math.ceil(w * dpr / cell), rh = Math.ceil(h * dpr / cell);
+  rtA.setSize(rw, rh); rtB.setSize(rw, rh);
+  post.uniforms.cell.value = cell; post.uniforms.rtRes.value.set(rw, rh); post.uniforms.aspect.value = w / h;
+  camA.aspect = camB.aspect = w / h; camA.updateProjectionMatrix(); camB.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+/* ───────── the film ───────── */
+// shot 1: close on the boy, a slow drift in (points in the boy's own space)
+const closePath = new THREE.CatmullRomCurve3([V(2.5, .3, 4.3), V(1.45, .66, 2.45), V(.6, .93, 1.4), V(.02, .99, .95)]);
+const mouse = new THREE.Vector2(), mouseS = new THREE.Vector2();
+addEventListener('pointermove', e => mouse.set(e.clientX / innerWidth - .5, e.clientY / innerHeight - .5));
+
+const tmp = V(0, 0, 0), look = V(0, 0, 0);
+function wide(t, out, tgt) {
+  const u = easeIO((t - 3.0) / 4.9);
+  mouseS.lerp(mouse, .04);
+  const idle = Math.max(0, t - 7.9);
+  const pol = lerp(.1, 1.5287, u) + mouseS.y * .015 * u;
+  const az = lerp(-1.25, 0, u) + Math.sin(idle * .17) * .03 + mouseS.x * .05 * u;
+  const R = lerp(5.5, 95, Math.pow(u, .85));
+  out.set(S.x + R * Math.sin(pol) * Math.sin(az), S.y + R * Math.cos(pol), S.z + R * Math.sin(pol) * Math.cos(az));
+  tgt.set(S.x, S.y + lerp(0, 12.3, u), S.z);
+}
+
+function frame(t) {
+  uTime.value = t;
+  boy.scale.setScalar(1);
+  poseBoy(t); aimLimbs();
+  clouds.position.x = Math.sin(t * .03) * 30;
+
+  const lens = scope.localToWorld(V(0, 0, .161));
+  const axis = V(0, 0, 1).applyQuaternion(scope.getWorldQuaternion(new THREE.Quaternion()));
+  const eyeW = boy.localToWorld(V(-.062, .99, .2));
+  if (t >= 3.0) { boy.scale.setScalar(2.3); boy.updateMatrixWorld(true); }
+  let irisR = 0, mixB = 0, k = 0;
+
+  if (t < 3.0) {
+    // shot 1 → push into the kaleidoscope's glass
+    camA.fov = 36;
+    const cp = boy.localToWorld(closePath.getPoint(clamp01(easeIO(t / 2.3) * .999)));
+    const end = lens.clone().addScaledVector(axis, .045);
+    camA.position.copy(cp).lerp(end, easeIn((t - 2.05) / .95));
+    const head = boy.localToWorld(V(0, .93, .05));
+    look.copy(head).lerp(lens, sstep(1.5, 2.55, t));
+    camA.up.set(0, 1, 0); camA.lookAt(look);
+    camA.updateProjectionMatrix(); camA.updateMatrixWorld();
+    // the glass becomes a window into what he sees
+    const toCam = camA.position.clone().sub(lens);
+    if (t > 1.35 && toCam.dot(axis) > 0) {
+      const ndc = lens.clone().project(camA);
+      post.uniforms.irisC.value.set(ndc.x * .5 + .5, ndc.y * .5 + .5);
+      irisR = LENS_R / (toCam.length() * 2 * Math.tan(THREE.MathUtils.degToRad(camA.fov / 2)));
+    }
+    post.uniforms.kc.value.copy(post.uniforms.irisC.value);
+  } else {
+    // shot 2/3: deep in the pattern, then the world unfolds and the camera cranes back
+    mixB = 1 - sstep(3.85, 4.6, t);
+    k = 1 - easeIO((t - 4.15) / 1.7);
+    camA.fov = 28;
+    wide(t, camA.position, tmp); camA.lookAt(tmp);
+    camA.updateProjectionMatrix();
+    post.uniforms.kc.value.lerp(V(.5, .5, 0), .08);
+  }
+
+  // the boy's view (only rendered while it can be seen)
+  const needB = t > 1.3 && t < 4.65;
+  if (needB) {
+    const eye = eyeW;
+    const dir = axis.clone().setY(0).normalize().applyAxisAngle(V(0, 1, 0), Math.sin(t * .45) * .25);
+    camB.position.copy(eye);
+    camB.lookAt(eye.clone().addScaledVector(dir, 10).add(V(0, -.55, 0)));
+    boy.visible = false;
+    renderer.setRenderTarget(rtB); renderer.render(scene, camB);
+    boy.visible = true;
+  }
+  renderer.setRenderTarget(rtA); renderer.render(scene, camA);
+  renderer.setRenderTarget(null);
+
+  const U = post.uniforms;
+  U.time.value = t; U.k.value = k; U.mixB.value = mixB; U.irisR.value = irisR;
+  U.rot.value = t * .32 + sstep(2.4, 5.2, t) * 1.6;
+  U.grain.value = 1 - sstep(4.6, 7.8, t);
+  U.reveal.value = sstep(0, .95, t);
+  renderer.render(postScene, postCam);
+
+  document.body.classList.toggle('show', t >= TEXT_AT);
+}
+
+let t0 = null;
+document.getElementById('replay').addEventListener('click', e => { e.preventDefault(); t0 = performance.now(); document.body.classList.remove('show'); });
+frame(FREEZE ?? 0);                     // warm-up: compiles every shader before the clock runs
+window.__kaleido = true;
+function loop(now) {
+  if (t0 === null) t0 = now;
+  const t = FREEZE !== null ? FREEZE : REDUCED ? END : (now - t0) / 1000;
+  frame(t);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(() => requestAnimationFrame(loop));
+</script>
+</body>
+</html>
