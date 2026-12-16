@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kaleido 万花筒 — Turn the world. See it new.</title>
-<meta name="claude:search" content="A cinematic landing page for Kaleido 万花筒, a brand and design studio. A short 3D intro plays on load: a boy on a green hilltop lifts a kaleidoscope, the camera dives into its mirrored pattern, then cranes back to reveal the hill and the headline. Grainy stippled film look, blue sky, green grass. A hero intro, animated website header, kaleidoscope brand reveal.">
+<meta name="claude:search" content="A cinematic landing page that reveals the brand Kaleido 万花筒. The camera glides up a green hill, finds a boy from behind, circles to the front of his kaleidoscope and dives through the lens, where the mirrored pattern unfolds into the name; then it pulls back out to the hilltop under a blue sky with the headline. Grainy stippled film look. A hero intro, animated brand reveal, kaleidoscope logo reveal.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&family=Inter:wght@400;500&family=Noto+Serif+SC:wght@500&display=swap" rel="stylesheet">
@@ -28,10 +28,10 @@
   .cta { justify-self: end; background: #fff; color: var(--ink); font-size: 13px; font-weight: 500;
     padding: 9px 14px; border-radius: 2px; }
 
-  .hero { position: fixed; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -52%);
+  .hero { position: fixed; z-index: 2; left: 50%; top: 13vh; transform: translateX(-50%);
     width: min(92vw, 820px); text-align: center; }
   .name { margin: 0; font-family: "Cormorant Garamond", serif; font-weight: 500;
-    font-size: clamp(84px, 15vw, 216px); line-height: 1; letter-spacing: -.02em;
+    font-size: clamp(72px, 10.5vw, 150px); line-height: 1; letter-spacing: -.02em;
     text-shadow: 0 2px 40px rgba(10, 30, 70, .35); opacity: 0; transition: opacity .9s ease; }
   .named .name { opacity: 1; }
   .hero .tag { margin: 6px auto 0; max-width: none; font-family: "Cormorant Garamond", serif; font-size: clamp(24px, 3vw, 38px); line-height: 1.1; }
@@ -80,7 +80,7 @@
 import * as THREE from 'three';
 
 /* ───────── timeline (seconds) ───────── */
-const END = 11.4;   // reduced motion jumps straight here
+const END = 14.2;   // reduced motion jumps straight here
 const qs = new URLSearchParams(location.search);
 const FREEZE = qs.has('t') ? parseFloat(qs.get('t')) : null;   // ?t=3.2 freezes a frame (for review)
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -357,12 +357,12 @@ const post = new THREE.ShaderMaterial({
     aspect: { value: 1 }, time: { value: 0 }, k: { value: 0 }, mixB: { value: 0 }, rot: { value: 0 }, kc: { value: new THREE.Vector2(.5, .5) },
     irisR: { value: 0 }, irisC: { value: new THREE.Vector2(.5, .5) }, grain: { value: 1 }, reveal: { value: 1 },
     flatSky: { value: new THREE.Vector3(.33, .52, .77) },
-    tText: { value: null }, textC: { value: new THREE.Vector2(.5, .5) }, textOn: { value: 0 }, tk: { value: 1 }, dim: { value: 0 }
+    tText: { value: null }, textC: { value: new THREE.Vector2(.5, .5) }, textOn: { value: 0 }, tk: { value: 1 }
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
   fragmentShader: `
     uniform sampler2D tA, tB, tText; uniform vec2 rtRes, kc, irisC, textC; uniform vec3 flatSky;
-    uniform float cell, aspect, time, k, mixB, rot, irisR, grain, reveal, textOn, tk, dim;
+    uniform float cell, aspect, time, k, mixB, rot, irisR, grain, reveal, textOn, tk;
     float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); } // hash12, Dave Hoskins
     vec3 tex(sampler2D t, vec2 uv){ uv = 1. - abs(1. - mod(uv, 2.)); return texture2D(t, clamp(uv, .001, .999)).rgb; }
     // polar fold into 6 mirrored wedges, then two more mirror passes so the
@@ -409,8 +409,6 @@ const post = new THREE.ShaderMaterial({
       col = mix(col, col * (.35 + glass * 1.35), .62 * max(mixB, lens));
       col = max(col, 0.);
       col = pow(col, vec3(1. / 2.2));                      // linear -> display
-      // resting backdrop: calmer so the words on top read
-      col = mix(col, vec3(dot(col, vec3(.3, .55, .15))) * vec3(.86, .93, 1.08), .25 * dim) * (1. - .18 * dim);
       // the name: starts shattered across the mirrors, unfolds until it reads
       float ta = texture2D(tText, mix(uv, kalWord(uv, textC), tk)).a * textOn;
       col = mix(col, vec3(1.), ta);
@@ -464,7 +462,7 @@ drawName();
 document.fonts.ready.then(drawName); addEventListener('resize', drawName);
 
 /* ───────── the film ───────── */
-const T = { climb: 3.6, orbit: 6.6, lens: 7.35, name0: 7.8, name1: 9.4, named: 9.25, copy: 9.9, rest: 10.9 };
+const T = { climb: 3.6, orbit: 6.6, lens: 7.35, name0: 7.8, name1: 9.4, named: 9.25, out: 9.6, copy: 12.9, rest: 13.8 };
 const mouse = new THREE.Vector2(), mouseS = new THREE.Vector2();
 addEventListener('pointermove', e => mouse.set(e.clientX / innerWidth - .5, e.clientY / innerHeight - .5));
 const look = V(0, 0, 0), up = V(0, 1, 0);
@@ -485,6 +483,16 @@ const keys = (() => {
   return new THREE.CatmullRomCurve3([V(a0, Math.hypot(p.x, p.z), p.y), V(-2.8, 1.6, 1.22), V(-1.55, 1.2, 1.1), V(-.3, .9, 1.0)]);
 })();
 const keyT = [T.climb, 5.0, 5.8, T.orbit];
+// ending B: back out of the glass, past his face, and crane away until the hill sits under the sky
+poseBoy(T.lens); aimLimbs();
+const outPath = (() => {
+  const lens = scope.localToWorld(V(0, 0, .161)), axis = V(0, 0, 1).applyQuaternion(scope.getWorldQuaternion(new THREE.Quaternion()));
+  const side = FACE.clone().add(V(0, 0, 1)).normalize();
+  return new THREE.CatmullRomCurve3([
+    lens.clone().addScaledVector(axis, .045), lens.clone().addScaledVector(axis, .75).add(V(0, .12, 0)),
+    S.clone().addScaledVector(FACE, 4).add(V(0, 1.7, 0)), S.clone().addScaledVector(side, 26).add(V(0, 9, 0)), S.clone().add(V(0, 4, 95))]);
+})();
+const outLook = (u, lens, head) => look.copy(lens).lerp(head, sstep(.06, .3, u)).lerp(V(S.x, S.y + 12.3, S.z), sstep(.4, 1, u));
 function orbitCam(t, pos) {
   let u = 1;
   for (let i = 0; i < 3; i++) if (t < keyT[i + 1]) { u = (i + clamp01((t - keyT[i]) / (keyT[i + 1] - keyT[i]))) / 3; break; }
@@ -498,7 +506,7 @@ function frame(t) {
   poseBoy(t); aimLimbs();
   clouds.position.x = Math.sin(t * .03) * 30;
   mouseS.lerp(mouse, .04);
-  const restF = sstep(T.named, T.rest, t);
+  const restF = sstep(T.rest - .5, T.rest + 1.5, t);
 
   const lens = scope.localToWorld(V(0, 0, .161));
   const axis = V(0, 0, 1).applyQuaternion(scope.getWorldQuaternion(new THREE.Quaternion()));
@@ -507,7 +515,12 @@ function frame(t) {
 
   camA.fov = 36; camA.up.copy(up);
   if (t < T.climb) climbCam(t, camA.position, look);
-  else {
+  else if (t >= T.out) {
+    const u = easeIO((t - T.out) / (T.rest - T.out));
+    camA.fov = lerp(36, 28, sstep(.4, 1, u));
+    camA.position.copy(outPath.getPoint(u)).add(V(mouseS.x * 2.5, -mouseS.y * 1.2, 0).multiplyScalar(restF));
+    outLook(u, lens, head);
+  } else {
     orbitCam(t, camA.position);
     camA.position.lerp(lens.clone().addScaledVector(axis, .045), easeIn((t - 6.35) / 1.0));  // the dive into the glass
     look.copy(head).lerp(lens, sstep(6.0, 6.9, t));
@@ -516,20 +529,22 @@ function frame(t) {
 
   // the glass is a window into what he sees
   const toCam = camA.position.clone().sub(lens);
-  if (t > 5.4 && t < T.lens && toCam.dot(axis) > 0) {
+  if (t > 5.4 && (t < T.lens || t >= T.out) && toCam.dot(axis) > 0) {
     const ndc = lens.clone().project(camA);
     post.uniforms.irisC.value.set(ndc.x * .5 + .5, ndc.y * .5 + .5);
     irisR = LENS_R / (toCam.length() * 2 * Math.tan(THREE.MathUtils.degToRad(camA.fov / 2)));
   }
-  if (t < T.lens) post.uniforms.kc.value.copy(post.uniforms.irisC.value);
-  else { mixB = 1; post.uniforms.kc.value.lerp(V(.5, .5, 0), .06); }   // ending A: we stay inside the kaleidoscope
+  if (t < T.lens || t >= T.out) post.uniforms.kc.value.copy(post.uniforms.irisC.value);
+  else { mixB = 1; post.uniforms.kc.value.lerp(V(.5, .5, 0), .06); }   // inside the kaleidoscope until the name has formed
+  // film cheat: he grows as we fly away, so he still reads on the summit
+  boy.scale.setScalar(lerp(1, 2.3, sstep(11.4, T.rest, t))); boy.updateMatrixWorld(true);
 
-  if (t > 5.3) {
-    const sway = Math.sin(t * .45) * .25 * (1 - restF) + (Math.sin(t * .08) * .35 + mouseS.x * .6) * restF;
+  if (t > 5.3 && t < 12.2) {
+    const sway = Math.sin(t * .45) * .25;
     const dir = axis.clone().setY(0).normalize().applyAxisAngle(up, sway);
     const eye = boy.localToWorld(V(-.062, .99, .2));
     camB.position.copy(eye);
-    camB.lookAt(eye.clone().addScaledVector(dir, 10).add(V(0, .5 - mouseS.y * 1.5 * restF, 0)));
+    camB.lookAt(eye.clone().addScaledVector(dir, 10).add(V(0, .5, 0)));
     boy.visible = false;
     renderer.setRenderTarget(rtB); renderer.render(scene, camB);
     boy.visible = true;
@@ -540,12 +555,11 @@ function frame(t) {
   const U = post.uniforms;
   U.time.value = t; U.k.value = 0; U.mixB.value = mixB; U.irisR.value = irisR;
   // turning fast in the dive, then slowly; at rest the pointer turns it too
-  U.rot.value = .05 * t + .27 * (t - Math.log(1 + Math.exp((t - 9.5) * 1.5)) / 1.5) + mouseS.x * .8 * restF;
+  U.rot.value = .05 * t + .27 * (t - Math.log(1 + Math.exp((t - 9.5) * 1.5)) / 1.5);
   U.grain.value = 1 - sstep(7.6, T.rest, t);
   U.reveal.value = sstep(0, .95, t);
   U.textOn.value = sstep(T.name0, T.name0 + .5, t) * (1 - sstep(T.named, T.named + .7, t));
   U.tk.value = 1 - easeIO((t - T.name0) / (T.name1 - T.name0));
-  U.dim.value = sstep(8.8, T.rest, t);
   renderer.render(postScene, postCam);
 
   document.body.classList.toggle('named', t >= T.named);
