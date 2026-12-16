@@ -197,7 +197,7 @@ function leafMaterial(uniforms, body) {
   };
   const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   depth.onBeforeCompile = (s) => { Object.assign(s.uniforms, uniforms); s.vertexShader = patchVertex(s); };
-  const key = body.length + ':' + Math.random();
+  const key = body;     // same text, same program: compile it once, not once per plant
   m.customProgramCacheKey = () => key; depth.customProgramCacheKey = () => key + 'd';
   return { m, depth };
 }
@@ -227,22 +227,22 @@ function ribbon(seg) {
 
 // plants = list of [geometry, tAlongStem (number | fn), colour (hex | fn), thin]
 function assemble(parts) {
-  const P = [], N = [], T = [], C = [], F = [];
+  const P = [], N = [], T = [], C = [], F = [], idx = [], seen = new Map();   // identical corners are stored, and computed, once
   for (const [g0, t, col, thin] of parts) {
     const g = g0.index ? g0.toNonIndexed() : g0; if (!g.attributes.normal) g.computeVertexNormals();
     const p = g.attributes.position, n = g.attributes.normal, c = new THREE.Color();
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       const isStem = typeof t === 'function';
-      P.push(x, isStem ? 0 : y, z); T.push(isStem ? t(y) : t);
-      N.push(n.getX(i), n.getY(i), n.getZ(i));
       if (typeof col === 'function') col(c, x, y, z); else c.set(col);
-      C.push(c.r, c.g, c.b); F.push(thin);
+      const v = [x, isStem ? 0 : y, z, n.getX(i), n.getY(i), n.getZ(i), isStem ? t(y) : t, c.r, c.g, c.b, thin], key = v.join();
+      let k = seen.get(key); if (k === undefined) { seen.set(key, k = T.length); P.push(...v.slice(0, 3)); N.push(...v.slice(3, 6)); T.push(v[6]); C.push(...v.slice(7, 10)); F.push(thin); }
+      idx.push(k);
     }
   }
   const g = new THREE.BufferGeometry();
   const add = (k, a, s) => g.setAttribute(k, new THREE.Float32BufferAttribute(a, s));
-  add('position', P, 3); add('normal', N, 3); add('aT', T, 1); add('aColor', C, 3); add('aThin', F, 1);
+  add('position', P, 3); add('normal', N, 3); add('aT', T, 1); add('aColor', C, 3); add('aThin', F, 1); g.setIndex(idx);
   return g;
 }
 const stem = (r, colour, seg = 7) => [new THREE.CylinderGeometry(r * 0.7, r, 1, 5, seg, true).translate(0, 0.5, 0), (y) => y, colour, 0.6];
@@ -300,7 +300,8 @@ function daisy() {
   return assemble(parts);
 }
 
-export function createMeadow({ density = 1 } = {}) {
+// near, far = how many segments each blade is bent in
+export function createMeadow({ density = 1, near = 7, far = 4 } = {}) {
   const group = new THREE.Group();
   const axis = new THREE.Vector3(Math.cos(TUBE.yaw), 0, -Math.sin(TUBE.yaw)).multiplyScalar(TUBE.half);
   const shared = {
@@ -316,8 +317,8 @@ export function createMeadow({ density = 1 } = {}) {
     mesh.customDepthMaterial = depth; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = shadow;
     group.add(mesh); return mesh;
   };
-  add(ribbon(7), 190000 * density, 1, { uTile: 26, uInner: -1, uOuter: 13, uWidth: 0.034 }, BLADE);
-  add(ribbon(4), 230000 * density, 2, { uTile: 84, uInner: 11.5, uOuter: 42, uWidth: 0.075 }, BLADE, false);
+  add(ribbon(near), 190000 * density, 1, { uTile: 26, uInner: -1, uOuter: 13, uWidth: 0.034 }, BLADE);
+  add(ribbon(far), 230000 * density, 2, { uTile: 84, uInner: 11.5, uOuter: 42, uWidth: 0.075 }, BLADE, false);
   const P = (geo, n, seed, size, tall, shape, tile = 26) => add(geo, n * density, seed, { uTile: tile, uInner: -1, uOuter: tile / 2, uSize: size, uTall: tall, uShape: new THREE.Vector4(...shape) }, PLANT);
   P(seedHead(), 420, 3, 0.62, 1, [1.7, 2.7, 0.6, 0.55]);
   P(clover(), 5200, 4, 0.85, 0, [0.45, 0.95, 0.5, 0.3]);

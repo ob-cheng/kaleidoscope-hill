@@ -189,18 +189,19 @@ export function createPost(renderer, W, H, taps, motes, chamber) {
   const glow = (x, y, s, d) => { U.uDir.value.set(x, y); pass(blur, s.texture, d); };
   return {
     target: scene, U,
-    render(camera) {
+    // field: the meadow is in the picture. glass: the pattern is.
+    render(camera, field, glass) {
       U.uNear.value = camera.near; U.uFar.value = camera.far;
-      let src = scene;
-      if (U.uShutter.value > 0) { pass(motion, src.texture, lens); pass(lensMat, lens.texture, ping); } else pass(lensMat, src.texture, ping);
-      pass(settle, ping.texture, lens);
-      pass(bright, lens.texture, b1); glow(1, 0, b1, b2); glow(0, 1, b2, b1); glow(2.2, 0, b1, b2); glow(0, 2.2, b2, b1);
-      if (U.uReveal.value.z < 2.4 && U.uGrass.value > 0) { pass(cellMat, lens.texture, cell); pass(dirMat, lens.texture, dir); }
-      const folded = U.uMirror.value < 3.5;
-      pass(finish, lens.texture, folded ? flat : null);
-      motes.u.tD.value = scene.depthTexture; motes.u.uFocus.value = U.uFocus.value; motes.u.uAperture.value = Math.max(2.5, U.uAperture.value); renderer.render(motes.scene, camera);
-      const looking = U.uLens.value.w < 4.6;
-      if (folded) pass(mirrors, flat.texture, looking ? iris : null);
+      const folded = U.uMirror.value < 3.5, looking = U.uLens.value.w < 4.6;
+      if (field) {
+        if (U.uShutter.value > 0) { pass(motion, scene.texture, lens); pass(lensMat, lens.texture, ping); } else pass(lensMat, scene.texture, ping);
+        pass(settle, ping.texture, lens);
+        pass(bright, lens.texture, b1); glow(1, 0, b1, b2); glow(0, 1, b2, b1); glow(2.2, 0, b1, b2); glow(0, 2.2, b2, b1);
+        if (U.uReveal.value.z < 2.4 && U.uGrass.value > 0) { pass(cellMat, lens.texture, cell); pass(dirMat, lens.texture, dir); }
+        pass(finish, lens.texture, folded ? flat : null);
+        motes.u.tD.value = scene.depthTexture; motes.u.uFocus.value = U.uFocus.value; motes.u.uAperture.value = Math.max(2.5, U.uAperture.value); renderer.render(motes.scene, camera);
+      }
+      if (folded && glass) pass(mirrors, flat.texture, looking ? iris : null);
       if (looking) pass(eye, iris.texture, null);
     },
     dispose() { for (const t of [scene, ping, lens, b1, b2, cell, dir, flat, iris]) t.dispose(); scene.depthTexture.dispose(); },

@@ -49,11 +49,13 @@ const night = new THREE.Color(unfilm(dark.r), unfilm(dark.g), unfilm(dark.b));  
 scene.fog = new THREE.Fog(mist.clone(), 12, 40);
 
 // quality is picked once, before the film starts, so it never changes mid-shot
-const TIERS = [{ px: 3.7e6, density: 1, shadow: 4096, taps: 64 }, { px: 2.1e6, density: 0.8, shadow: 3072, taps: 40 }, { px: 1.1e6, density: 0.5, shadow: 2048, taps: 24 }, { px: 0.55e6, density: 0.3, shadow: 1024, taps: 16 }];
-let tier = clamp(+query.get('tier') || 0, 0, TIERS.length - 1);
+const TIERS = [{ px: 3.7e6, density: 1, shadow: 4096, taps: 64 }, { px: 2.1e6, density: 0.8, shadow: 3072, taps: 40 }, { px: 1.1e6, density: 0.5, shadow: 2048, taps: 24 }, { px: 0.55e6, density: 0.3, shadow: 1024, taps: 16 },
+  { px: 0.36e6, density: 0.2, shadow: 1024, taps: 8, near: 4, far: 3 }];   // the last one is only for machines that cannot hold 30 fps on the one before
+const auto = frozen === null && !query.has('tier');
+let tier = auto ? TIERS.length - 2 : clamp(+query.get('tier') || 0, 0, TIERS.length - 1);
 function build() {
   const q = TIERS[tier];
-  if (meadow) { scene.remove(meadow.group); meadow.group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); }
+  if (meadow) { scene.remove(meadow.group); meadow.group.traverse((o) => o.geometry?.dispose()); }   // materials stay: disposing them would throw away compiled programs the next tier reuses
   meadow = createMeadow(q); scene.add(meadow.group);
   sun.shadow.mapSize.set(q.shadow, q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null;
   resize();
@@ -74,7 +76,7 @@ function frame() {
   rest.pos.set(0, rest.aim.y + Math.sin(el) * d, rest.aim.z + Math.cos(el) * d);
   path = new THREE.CatmullRomCurve3([over(61, 7.5, -26), over(56, 4.6, -4), over(44, 5.4, 13), over(31, 4.2, 20), over(17, 5.4, 22.5), new THREE.Vector3(4.6, 9, rest.pos.z + 3.4), rest.pos.clone()], false, 'centripetal');
 }
-let path;
+let path, warming = false;   // warming: draw everything, seen or not, so every program gets compiled
 const over = (x, h, z) => new THREE.Vector3(x, groundHeight(x, z) + h, z);
 
 const dirA = new THREE.Vector3(), dirB = new THREE.Vector3(), look = new THREE.Vector3(), pos = new THREE.Vector3(), tmp = new THREE.Vector3();
@@ -131,11 +133,16 @@ function draw(clock, dt) {
 
   // inside the scope: it fills our view, the glass slides away, then the mirrors recede
   const gone = 0.75 * smooth(clock, 7, 9.2), near = smooth(clock, 5.2, 7.1);
-  if (clock < 10) chamber.render(clock * 0.8 + turned, gone);
   const ball = U.uBall.value = 0.47 * Math.min(1, camera.aspect);
   U.uCurve.value = (1 / ball) * lerp(1, ball / 1.7, near) * (1 - smooth(clock, 7, 8.8));
   U.uMirror.value = 0.30 * ball * lerp(1, 0.2 / (0.30 * ball), near) * Math.pow(21, smooth(clock, 7.6, 10)); U.uSpin.value = 0.16 * clock + 0.3 * turned; U.uLight.value = smooth(clock, 6.9, 8.8); U.uRosette.value = 1 - smooth(clock, 7.3, 8.9);
   U.uFade.value = 1;
+  // Work that cannot reach the picture is skipped. Before the pupil lights up there is only the filmed eye;
+  // the meadow has no weight in the mirrors until uLight leaves 0 (6.9 s; 0.1 s early so a fresh shadow map is
+  // ready); and once the glass has thinned to nothing out to the corners, the pattern is gone.
+  const corner = 1.15 * 0.5 * Math.hypot(camera.aspect, 1), field = warming || clock > 6.8;
+  const glass = warming || U.uSpot.value.w > 0, clear = U.uLight.value === 1 && 2.3 - corner >= 1 && 2.6 - corner >= 1.15;
+  if (clock < 10 && glass && (warming || !clear)) chamber.render(clock * 0.8 + turned, gone, U.uSpin.value, U.uMirror.value);
 
   const toTube = pos.distanceTo(tmp.set(0, TUBE.y, 0));
   U.uFocus.value = lerp(lerp(2.65, 13, smooth(T, 1.5, 3)), toTube, smooth(T, 5, 7.4)); U.uAperture.value = lerp(0.5, 6.5, smooth(T, 5.8, 9));
@@ -148,7 +155,8 @@ function draw(clock, dt) {
   vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); U.uInvVP.value.copy(vp).invert(); U.uPrevVP.value.copy(prevVP);
   U.uShutter.value = dt > 0 && T > 2 && T < END + 0.5 ? clamp(0.5 * (1 / 60) / dt * (dt * 60), 0, 0.6) : 0; prevVP.copy(vp);
   renderer.shadowMap.needsUpdate = frozen !== null || dt === 0 || (beat ^= 1) === 1;       // grass shadows at half rate are indistinguishable
-  renderer.setRenderTarget(post.target); renderer.clear(); renderer.render(scene, camera); post.render(camera);
+  if (field) { renderer.setRenderTarget(post.target); renderer.clear(); renderer.render(scene, camera); }
+  post.render(camera, field, glass);
 }
 
 // the replay button sits on the kaleidoscope itself
@@ -188,13 +196,17 @@ if (frozen !== null) {
   T = frozen; draw(Math.max(0, T - 1 / 60), 1 / 60); draw(T, 1 / 60); if (story(T) > END - 0.9) show(true);
   document.fonts.ready.then(() => { window.__ready = true; });
 } else {
-  // time a few real frames on this machine, then step down until they fit
+  // time a few real frames on this machine, starting from the lightest regular tier, and climb while the next one
+  // still fits: a slow machine never has to draw the heavy tiers just to find out that it can't
+  const LIMIT = 9.5, SLOW = 1000 / 30;
   const px = new Uint8Array(4), gl = renderer.getContext();
   const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   // the fastest of several frames: other busy tabs must not talk us into a blurry picture
-  const cost = () => { draw(11, 1 / 60); sync(); let best = 1e9; for (let i = 0; i < 10; i++) { const t = performance.now(); draw(14 + i * 0.4, 1 / 60); draw(14.2 + i * 0.4, 1 / 60); sync(); best = Math.min(best, (performance.now() - t) / 2); } return best; };
-  draw(1, 1 / 60); draw(7, 1 / 60); draw(9, 1 / 60);            // compile the opening too, so it does not stutter
-  let ms = cost(); while (ms > 9.5 && !query.has('tier') && tier < TIERS.length - 1) { tier = Math.min(TIERS.length - 1, tier + (ms > 40 ? 2 : 1)); build(); ms = cost(); }
+  const cost = () => { draw(11, 1 / 60); sync(); let best = 1e9; for (let i = 0; i < 10; i++) { const t = performance.now(); draw(14 + i * 0.4, 1 / 60); draw(14.2 + i * 0.4, 1 / 60); sync(); best = Math.min(best, (performance.now() - t) / 2); if (i > 1 && best > 2 * SLOW) break; } return best; };
+  warming = true; draw(1, 1 / 60); draw(7, 1 / 60); draw(9, 1 / 60); warming = false;            // compile the opening too, so it does not stutter
+  let ms = cost();
+  if (auto && ms > SLOW) { tier++; build(); draw(11, 1 / 60); }            // not timed again; the draw compiles its lens
+  while (auto && tier > 0 && ms <= LIMIT) { tier--; build(); const up = cost(); if (up > LIMIT) { tier++; build(); break; } ms = up; }
   root.dataset.tier = tier; root.dataset.ms = ms.toFixed(1);
   if (calm) { T = 20; draw(T, 0); show(true); } else { if (!(await ready)) first = 5.8; start(); requestAnimationFrame((t) => { last = t; tick(t); }); }
 }

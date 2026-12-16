@@ -38,13 +38,20 @@ const NOISE = /* glsl */`
 float h3(vec3 p){ return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453); }
 float n3(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
 
+// The mirrors only ever look at the triangle between them, so glass outside it is not worth shading.
+// MARGIN is what the blurriest mip they sample (64 px texels, 1.5 of them) can pull in from beyond the edge.
+const MARGIN = 0.11;
+const KEEP = /* glsl */`uniform float uSpin, uEdge, uPx;
+bool unseen(){ vec2 q=(gl_FragCoord.xy/uPx*2.-1.)*${REACH.toFixed(2)}; for(int i=0;i<3;i++){ float t=uSpin+1.5707963+float(i)*2.0943951; if(dot(q,vec2(cos(t),sin(t)))>uEdge) return true; } return false; }
+`;
+
 export function createChamber(renderer, px) {
-  const uniforms = { uTurn: { value: 0 }, uGone: { value: 0 } }, through = new THREE.Scene(), glints = new THREE.Scene();
+  const uniforms = { uTurn: { value: 0 }, uGone: { value: 0 }, uSpin: { value: 0 }, uEdge: { value: 0 }, uPx: { value: px } }, through = new THREE.Scene(), glints = new THREE.Scene();
   // light passing through: absorbed along the path, lost at steep edges, bent a little by the surface
   const mThrough = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-    fragmentShader: NOISE + /* glsl */`varying vec3 vN,vP,vTint,vTint2; varying float vSeed;
-      void main(){ vec3 N=normalize(vN); float v=abs(N.z);
+    fragmentShader: NOISE + KEEP + /* glsl */`varying vec3 vN,vP,vTint,vTint2; varying float vSeed;
+      void main(){ if(unseen()) discard; vec3 N=normalize(vN); float v=abs(N.z);
         // poured glass: two colours drawn through each other, with a few seeds of air
         vec3 w=vP*1.7+vSeed; w+=1.3*vec3(n3(w*1.3),n3(w*1.3+9.),0.); float swirl=smoothstep(.30,.72,n3(w*vec3(1.,2.6,1.))), fine=n3(w*vec3(3.,11.,3.));
         vec3 tint=mix(vTint,vTint2,swirl); vec3 T=exp(log(max(tint,.03))*(.45+.5*fine)/max(v,.45));
@@ -54,8 +61,8 @@ export function createChamber(renderer, px) {
         float air=n3(vP*13.+vSeed*3.); T*=1.-.35*smoothstep(.80,.86,air)+.5*smoothstep(.87,.93,air);
         gl_FragColor=vec4(T,1.); }` });
   const mGlint = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
-    fragmentShader: NOISE + /* glsl */`varying vec3 vN,vP,vTint; varying float vSeed;
-      void main(){ vec3 N=normalize(vN+.05*(n3(vP*6.+vSeed)-.5)); vec3 r=reflect(vec3(0.,0.,-1.),N);
+    fragmentShader: NOISE + KEEP + /* glsl */`varying vec3 vN,vP,vTint; varying float vSeed;
+      void main(){ if(unseen()) discard; vec3 N=normalize(vN+.05*(n3(vP*6.+vSeed)-.5)); vec3 r=reflect(vec3(0.,0.,-1.),N);
         float win=smoothstep(.10,.03,abs(r.x+.42))*smoothstep(.34,.22,abs(r.y-.46)), dotl=pow(max(dot(r,normalize(vec3(.5,-.35,.79))),0.),60.);
         float rim=pow(1.-abs(N.z),3.)*smoothstep(-.2,.9,dot(normalize(N.xy+1e-4),vec2(-.55,.83)));
         gl_FragColor=vec4(mix(vec3(1.,.97,.9),vTint,.35)*(win*.30+dotl*.30)+sqrt(vTint)*rim*.35,1.); }` });
@@ -81,8 +88,8 @@ export function createChamber(renderer, px) {
   const rt = () => new THREE.WebGLRenderTarget(px, px, { type: THREE.HalfFloatType, samples: 4, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   const T = rt(), G = rt();
   return { reach: REACH, through: T.texture, glints: G.texture,
-    render(turn, gone) {
-      uniforms.uTurn.value = turn; uniforms.uGone.value = gone;
+    render(turn, gone, spin, mirror) {
+      uniforms.uTurn.value = turn; uniforms.uGone.value = gone; uniforms.uSpin.value = spin; uniforms.uEdge.value = mirror + MARGIN;
       renderer.setRenderTarget(T); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.render(through, cam);
       renderer.setRenderTarget(G); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(glints, cam);
     } };
