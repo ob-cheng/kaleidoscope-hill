@@ -192,6 +192,7 @@ const ready = calm ? Promise.resolve(false) : new Promise((r) => { film.oncanpla
 let first = 0;
 function start() { T = first; film.pause(); film.currentTime = 0; show(false); }
 
+const loading = document.querySelector('#loading');
 build();
 if (frozen !== null) {
   if (await ready && frozen < 6) { await new Promise((r) => { onFrame = () => { if (Math.abs(shown24 - filmAt(frozen) * 24) < 1.6) r(); }; film.currentTime = filmAt(frozen) + 0.02; setTimeout(r, 3000); }); }
@@ -212,3 +213,4 @@ if (frozen !== null) {
   root.dataset.tier = tier; root.dataset.ms = ms.toFixed(1);
   if (calm) { T = 20; draw(T, 0); show(true); } else { if (!(await ready)) first = 5.8; start(); requestAnimationFrame((t) => { last = t; tick(t); }); }
 }
+if (frozen === null) loading.animate({ opacity: 0 }, { duration: 700, easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => loading.remove(); else loading.remove();
