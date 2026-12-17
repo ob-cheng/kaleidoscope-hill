@@ -25,13 +25,13 @@ export function createMotes(n = 520) {
   const p = new Float32Array(n * 3), s = new Float32Array(n); for (let i = 0; i < n; i++) { p[i * 3] = Math.random(); p[i * 3 + 1] = Math.random(); p[i * 3 + 2] = Math.random(); s[i] = Math.random(); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aS', new THREE.BufferAttribute(s, 1));
   const m = new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uCenter: { value: new THREE.Vector2() }, uAmount: { value: 0 }, uFocus: { value: 12 }, uAperture: { value: 3 }, res: { value: new THREE.Vector2() }, tD: { value: null }, uColour: { value: new THREE.Color() } },
-    vertexShader: /* glsl */`attribute float aS; uniform float uTime,uFocus,uAperture,uAmount; uniform vec2 uCenter,res; uniform sampler2D tD; varying float vB; varying float vSoft;
+    uniforms: { uTime: { value: 0 }, uCenter: { value: new THREE.Vector2() }, uAmount: { value: 0 }, uFocus: { value: 12 }, uAperture: { value: 3 }, res: { value: new THREE.Vector2() }, tD: { value: null }, uNF: { value: new THREE.Vector2(0.1, 200) }, uColour: { value: new THREE.Color() } },
+    vertexShader: /* glsl */`attribute float aS; uniform float uTime,uFocus,uAperture,uAmount; uniform vec2 uCenter,res,uNF; uniform sampler2D tD; varying float vB; varying float vSoft;
       void main(){ vec3 b=vec3(34.,8.,34.), c=vec3(uCenter.x,4.2,uCenter.y); vec3 q=position*b+vec3(uTime*.55,sin(uTime*.5+aS*40.)*.5,uTime*.22)+.35*sin(vec3(1.3,1.7,1.1)*uTime*.6+aS*60.);
         q=c+mod(q-c+.5*b,b)-.5*b; vec4 v=viewMatrix*vec4(q,1.); gl_Position=projectionMatrix*v; float d=-v.z;
         float blur=min(abs(1./uFocus-1./max(d,.3))*uAperture*res.y*.055,res.y*.02), px=.022*projectionMatrix[1][1]*res.y*.5/max(d,.3);
         float r=max(px+blur,res.y*.0011); gl_PointSize=r*2.6; vSoft=clamp(blur/(px+blur),0.,1.);
-        vec2 uv=gl_Position.xy/gl_Position.w*.5+.5; float z=texture2D(tD,uv).r*2.-1., sd=2.*.1*200./(200.1-z*199.9);
+        vec2 uv=gl_Position.xy/gl_Position.w*.5+.5; float z=texture2D(tD,uv).r*2.-1., sd=2.*uNF.x*uNF.y/(uNF.y+uNF.x-z*(uNF.y-uNF.x));
         vB=uAmount*(.45+.55*sin(uTime*(1.+2.*aS)+aS*90.))*min(1.,pow(res.y*.004/r,1.3))*1.5*step(d,sd+.1)*smoothstep(17.,12.,length(q.xz-c.xz))*smoothstep(.6,1.6,d); }`,
     fragmentShader: /* glsl */`uniform vec3 uColour; varying float vB,vSoft; void main(){ float r=length(gl_PointCoord-.5)*2.; float g=exp(-r*r*5.), disc=smoothstep(.8,.7,r)*.55; gl_FragColor=vec4(uColour*mix(g,disc,vSoft)*vB,1.); }` });
   const pts = new THREE.Points(g, m); pts.frustumCulled = false; const scene = new THREE.Scene(); scene.add(pts);
@@ -190,6 +190,8 @@ export function createPost(renderer, W, H, taps, motes, chamber) {
   const glow = (x, y, s, d) => { U.uDir.value.set(x, y); pass(blur, s.texture, d); };
   return {
     target: scene, U,
+    // below this height (stage units, -1 for none) the ground will cover the picture: do not work on it
+    cut(line) { const f = Math.max(0, line + 0.5 - 0.02); for (const t of [scene, ping, lens, b1, b2, cell, dir, flat]) { t.scissorTest = f > 0; t.scissor.set(0, Math.floor(f * t.height), t.width, t.height); } const s = renderer.getSize(new THREE.Vector2()); renderer.setScissorTest(f > 0); renderer.setScissor(0, Math.floor(f * s.y), s.x, s.y); },
     // field: the meadow is in the picture. glass: the pattern is.
     render(camera, field, glass) {
       U.uNear.value = camera.near; U.uFar.value = camera.far;
@@ -200,7 +202,7 @@ export function createPost(renderer, W, H, taps, motes, chamber) {
         pass(bright, lens.texture, b1); glow(1, 0, b1, b2); glow(0, 1, b2, b1); glow(2.2, 0, b1, b2); glow(0, 2.2, b2, b1);
         if (U.uReveal.value.z < 2.4 && U.uGrass.value > 0) { pass(cellMat, lens.texture, cell); pass(dirMat, lens.texture, dir); }
         pass(finish, lens.texture, folded ? flat : null);
-        motes.u.tD.value = scene.depthTexture; motes.u.uFocus.value = U.uFocus.value; motes.u.uAperture.value = Math.max(2.5, U.uAperture.value); renderer.render(motes.scene, camera);
+        motes.u.tD.value = scene.depthTexture; motes.u.uFocus.value = U.uFocus.value; motes.u.uNF.value.set(camera.near, camera.far); motes.u.uAperture.value = Math.max(2.5, U.uAperture.value); renderer.render(motes.scene, camera);
       }
       if (folded && glass) pass(mirrors, flat.texture, looking ? iris : null);
       if (looking) pass(eye, iris.texture, null);

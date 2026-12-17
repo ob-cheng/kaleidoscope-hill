@@ -4,20 +4,46 @@ import { createKaleidoscope, createEnvironment } from './kaleidoscope.js';
 import { createChamber } from './chamber.js';
 import { createPost, createMotes } from './post.js';
 import track from './eye-track.js';
+import { createGround, ease, LINE } from './ground.js';
+import Lenis from '../vendor/lenis.mjs';
 
-// The film is cut on two clocks. T is real seconds. story(T) is the position in the
+// The film is cut on two clocks. T is real seconds. script(T) is the position in the
 // camera script, so scenes can be held or stretched without rewriting them.
 const CUT = [[0, 0.3], [4.4, 1.0], [7.2, 1.9], [9.6, 3.9], [13.5, 6.9], [15.9, 9.4]], END = 9.4;
 const slope = CUT.map((k, i) => { const d = (j) => (CUT[j + 1][1] - CUT[j][1]) / (CUT[j + 1][0] - CUT[j][0]); if (i === 0) return d(0); if (i === CUT.length - 1) return 1; const a = d(i - 1), b = d(i); return 2 * a * b / (a + b); });
-function story(T) {
+function script(T) {
   const n = CUT.length - 1; if (T >= CUT[n][0]) return CUT[n][1] + T - CUT[n][0];
   let i = 0; while (T > CUT[i + 1][0]) i++;
   const [t0, s0] = CUT[i], [t1, s1] = CUT[i + 1], h = t1 - t0, x = (T - t0) / h, x2 = x * x, x3 = x2 * x;
   return (2 * x3 - 3 * x2 + 1) * s0 + (x3 - 2 * x2 + x) * h * slope[i] + (3 * x2 - 2 * x3) * s1 + (x3 - x2) * h * slope[i + 1];
 }
 const query = new URLSearchParams(location.search), frozen = query.has('t') ? +query.get('t') : null;
+// S is how far the story has been scrolled, in screens. 0 is the meadow at rest; everything below it is under the ground.
+let S = 0, unit = innerHeight; const held = query.has('s') ? +query.get('s') : null;
+history.scrollRestoration = 'manual';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const root = document.documentElement, canvas = document.querySelector('canvas'), replay = document.querySelector('#replay');
+// a mouse wheel moves the page in steps; Lenis glides it instead. Touch keeps the phone's own scrolling.
+const lenis = calm || frozen !== null ? null : new Lenis({ lerp: 0.09 });
+const jump = (y) => { lenis?.reset(); scrollTo(0, y); };
+
+// Once the page comes to rest it is pulled onto a screen. Each screen holds still for a stretch of scrolling, and anywhere
+// in that stretch is fine. The descent from the meadow is always finished in the way it was going; between two screens
+// the page is only pulled when it stopped within 30% of a screen of one of them.
+let snapping = 0, gliding = false;
+function snap() {
+  const y = scrollY, h = innerHeight, holds = [[0, 0], ...[...document.querySelectorAll('#story section')].map((s) => { const r = s.getBoundingClientRect(); return [r.top + y, r.bottom + y - h]; })];
+  const i = holds.findIndex(([a]) => a > y + 1); if (i < 1 || y <= holds[i - 1][1] + 1) return;
+  const a = holds[i - 1][1], b = holds[i][0], down = i === 1 ? (lenis.direction ? lenis.direction > 0 : y - a > b - y) : y - a > b - y;
+  if (i > 1 && Math.min(y - a, b - y) > 0.3 * h) return;
+  const to = down ? b : a;
+  gliding = true; lenis.scrollTo(to, { duration: Math.min(1.8, 0.5 + 0.6 * Math.abs(to - y) / h), easing: (t) => t < 0.5 ? 4 * t * t * t : 1 - (2 - 2 * t) ** 3 / 2, onComplete: () => { gliding = false; } });
+}
+// any new wheel or touch input cancels a pull, waiting or under way
+lenis?.on('virtual-scroll', () => { clearTimeout(snapping); snapping = 0; gliding = false; });
+// a glide eases out for a long time over its last few pixels: pull as soon as it is nearly there, not once it has stopped
+lenis?.on('scroll', () => { if (gliding || snapping || lenis.isTouching || lenis.isStopped) return;
+  if (lenis.isScrolling === false || lenis.isScrolling === 'smooth' && Math.abs(lenis.targetScroll - lenis.animatedScroll) < 4) snapping = setTimeout(() => { snapping = 0; snap(); }, 120); });
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
 const ramp = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
@@ -38,6 +64,7 @@ const camera = new THREE.PerspectiveCamera(27, 1, 0.1, 200); scene.add(camera);
 const chamber = createChamber(renderer, 1024);
 const { tube, wires } = createKaleidoscope(); scene.add(tube);
 const motes = createMotes();
+const under = createGround(renderer);
 let meadow, post, size = new THREE.Vector2();
 
 const css = getComputedStyle(root), raw = (n) => new THREE.Color().setStyle(css.getPropertyValue(n).trim(), THREE.LinearSRGBColorSpace);
@@ -47,6 +74,8 @@ const unfilm = (s) => { const t = s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.05
 const mist = new THREE.Color(unfilm(bg.r), unfilm(bg.g), unfilm(bg.b));
 const night = new THREE.Color(unfilm(dark.r), unfilm(dark.g), unfilm(dark.b));   // the same, for the drawn half
 scene.fog = new THREE.Fog(mist.clone(), 12, 40);
+// only seen once the camera levels out: from above there is no horizon
+const haze = new THREE.Mesh(new THREE.PlaneGeometry(500, 240), new THREE.MeshBasicMaterial({ color: mist, fog: false })); haze.position.z = -70; haze.visible = false; scene.add(haze);
 
 // quality is picked once, before the film starts, so it never changes mid-shot
 const TIERS = [{ px: 3.7e6, density: 1, shadow: 4096, taps: 64 }, { px: 2.1e6, density: 0.8, shadow: 3072, taps: 40 }, { px: 1.1e6, density: 0.5, shadow: 2048, taps: 24 }, { px: 0.55e6, density: 0.3, shadow: 1024, taps: 16 },
@@ -62,10 +91,11 @@ function build() {
 }
 function resize() {
   const w = innerWidth, h = innerHeight, q = TIERS[tier], dpr = query.has('ss') ? +query.get('ss') : Math.min(devicePixelRatio, 2, Math.sqrt(q.px / (w * h)));
-  renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(size);
+  renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(size); size.w = w; size.h = h;
   post?.dispose(); post = createPost(renderer, size.x, size.y, q.taps, motes, chamber);
   post.U.tEye.value = plate; post.U.uBg.value = bg; post.U.uDark.value = dark; post.U.uExposure.value = EXPOSURE;
-  camera.aspect = w / h; frame();
+  camera.aspect = w / h; frame(); black = false;
+  unit = document.querySelector('main').offsetHeight || h; under.resize(w / h);
   // the fine brass wires are 0.012 wide: once that is about a pixel they break up into orange dots, so leave them out
   const pixel = 2 * rest.pos.distanceTo(rest.aim) * Math.tan(rest.fov * Math.PI / 360) / size.y; for (const x of wires) x.visible = pixel < 0.008;
 }
@@ -99,6 +129,19 @@ function pose(T) {
   return turn;
 }
 
+// Going under. The camera drops and levels out while its near plane stays on a line across the ground, and that is the cut:
+// whatever lies closer is simply not drawn. A lens shift then slides the cut up the screen, in the end at the speed of the page.
+// Returns the height of the line.
+function sink(s) {
+  const d = ease(s, 0, 1.12), a0 = Math.asin(-look.y), fov0 = rest.fov * Math.PI / 360, y0 = pos.y, z0 = pos.z - y0 / Math.tan(a0 + fov0) + 0.4;
+  camera.position.set(lerp(pos.x, camera.aspect < 1 ? -0.6 : -1.75, d), lerp(y0, 0.62, d), lerp(pos.z, 10.4, d)); const a = lerp(a0, 0, d);
+  camera.rotation.set(-a, Math.atan2(-look.x, -look.z) * (1 - d), 0, 'YXZ'); camera.fov = lerp(rest.fov, 37, d);
+  const p = camera.position, n = p.y * Math.sin(a) + (p.z - lerp(z0, 1.2, d)) * Math.cos(a), see = 2 * Math.tan(camera.fov * Math.PI / 360), x = Math.max(0, s - 1.12), shift = d * (LINE + 0.1007) + (x < 0.2 ? x * x * 2.5 : x - 0.1);
+  camera.near = Math.max(0.1, n); camera.setViewOffset(innerWidth, innerHeight, 0, shift * innerHeight, innerWidth, innerHeight); camera.updateMatrixWorld(); pos.copy(p);
+  return (n * Math.sin(a) - p.y) / Math.cos(a) / (n * see) + shift;
+}
+let black = false;
+
 // The filmed eye. It plays at life speed through the blink, then slows while we move in.
 const film = document.createElement('video'); Object.assign(film, { src: 'media/eye-blink.mp4', muted: true, playsInline: true, preload: 'auto', width: 1920, height: 1080 });
 const plate = new THREE.Texture(film); plate.colorSpace = THREE.NoColorSpace; plate.generateMipmaps = true; plate.minFilter = THREE.LinearMipmapLinearFilter;
@@ -123,12 +166,20 @@ function eye(clock, U) {
 }
 
 function draw(clock, dt) {
-  const T = story(clock), U = post.U, g = meadow.uniforms, turn = pose(T), turned = eye(clock, U);
+  const T = script(clock), U = post.U, g = meadow.uniforms, turn = pose(T);
+  let line = -1, d = 0; haze.visible = S > 0;
+  if (S > 0) { line = sink(S); d = ease(S, 0, 1.12); } else if (camera.view) { camera.clearViewOffset(); camera.near = 0.1; camera.updateProjectionMatrix(); }
+  if (line > 0.56) {                                                        // the meadow has left the screen; soon the soil has too, and then there is nothing to draw
+    if (black) return; black = line > 1.35;
+    renderer.setScissorTest(false); renderer.setRenderTarget(null); renderer.setClearColor(0x030403, 1); renderer.clear(); if (!black) under.render(line); return;
+  }
+  black = false; post.cut(S > 0 ? line : -1);
+  const turned = eye(clock, U);
   meadow.group.visible = tube.visible = clock > 6.3;
   // grass, and sharp shadows, are only kept around what the camera sees
   const ahead = lerp(9, 0, turn), fl = Math.hypot(look.x, look.z);
   const cx = lerp(pos.x + look.x / fl * ahead, 0, turn), cz = lerp(pos.z + look.z / fl * ahead, -1.5, turn);
-  g.uCenter.value.set(cx, cz);
+  g.uCenter.value.set(lerp(cx, -1, d), lerp(cz, -3, d));
   const snap = 30 / sun.shadow.mapSize.x * 8; sun.target.position.set(Math.round(cx / snap) * snap, 0, Math.round(cz / snap) * snap); sun.position.copy(sun.target.position).addScaledVector(sunDir, 34);
   g.uTime.value = clock; g.uWind.value = lerp(0.95, 0.6, turn);
   g.uBrush.value.set(pointer.hit.x, pointer.hit.z, pointer.gust, 1.7);
@@ -147,8 +198,8 @@ function draw(clock, dt) {
   if (clock < 10 && glass && (warming || !clear)) chamber.render(clock * 0.8 + turned, gone, U.uSpin.value, U.uMirror.value);
 
   const toTube = pos.distanceTo(tmp.set(0, TUBE.y, 0));
-  U.uFocus.value = lerp(lerp(2.65, 13, smooth(T, 1.5, 3)), toTube, smooth(T, 5, 7.4)); U.uAperture.value = lerp(0.5, 6.5, smooth(T, 5.8, 9));
-  const close = smooth(T, 5, 7.2); scene.fog.near = lerp(11, toTube + 0.9, close); scene.fog.far = lerp(38, toTube + lerp(11, 6.2, smooth(T, 6.8, 9)), close); U.uMist.value.set(scene.fog.near, scene.fog.far);
+  U.uFocus.value = lerp(lerp(2.65, 13, smooth(T, 1.5, 3)), toTube, smooth(T, 5, 7.4)); U.uAperture.value = lerp(lerp(0.5, 6.5, smooth(T, 5.8, 9)), 3.4, d); if (d) U.uFocus.value = lerp(toTube, camera.near + 1, d);
+  const close = smooth(T, 5, 7.2); scene.fog.near = lerp(11, toTube + 0.9, close); scene.fog.far = lerp(38, toTube + lerp(11, lerp(6.2, 8.4, d), smooth(T, 6.8, 9)), close); U.uMist.value.set(scene.fog.near, scene.fog.far);
   tmp.set(0, TUBE.y, 0).project(camera); U.uReveal.value.set(tmp.x * 0.5 + 0.5, tmp.y * 0.5 + 0.5, 2.5 * Math.pow(ramp(T, 6.9, 9.4), 1.6)); U.uGrass.value = smooth(clock, 6.3, 7.4); U.uTime.value = clock;
 
   const fogged = scene.fog.color.copy(night).lerp(mist, smooth(T, 6.2, 7.6)); U.uMistLin.value = fogged; renderer.setClearColor(fogged, 0);
@@ -159,6 +210,7 @@ function draw(clock, dt) {
   renderer.shadowMap.needsUpdate = frozen !== null || dt === 0 || (beat ^= 1) === 1;       // grass shadows at half rate are indistinguishable
   if (field) { renderer.setRenderTarget(post.target); renderer.clear(); renderer.render(scene, camera); }
   post.render(camera, field, glass);
+  if (S > 0) under.render(line + 0.016 * (1 - d));
 }
 
 // the replay button sits on the kaleidoscope itself
@@ -172,18 +224,27 @@ let T = 0, last = 0, shown = false;
 const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.6);
 addEventListener('pointermove', (e) => {
   const nx = e.clientX / innerWidth * 2 - 1, ny = e.clientY / innerHeight * 2 - 1, v = Math.hypot(nx - pointer.x, ny - pointer.y);
-  pointer.x = nx; pointer.y = ny; if (!shown || calm) return;
+  pointer.x = nx; pointer.y = ny; if (!shown || calm || S > 0.6) return;
   pointer.gust = Math.min(1.1, pointer.gust + v * 5);
   ray.setFromCamera(new THREE.Vector2(nx, -ny), camera); ray.ray.intersectPlane(ground, pointer.hit);
 });
-function show(on) { shown = on; root.classList.toggle('rest', on); replay.disabled = !on; if (on) place(); }
+let placed = false;
+function show(on) { shown = on; placed = false; if (!on) { lenis?.stop(); jump(0); S = 0; } root.classList.toggle('rest', on); if (on) { lenis?.start(); unit = document.querySelector('main').offsetHeight; if (held !== null) jump(held * unit); } settle(); }
+// the replay button lies on the kaleidoscope, so it only works while that is where it was measured
+function settle() { replay.disabled = !shown || S > 0.15; if (shown && S === 0 && !placed) { placed = true; place(); } }
 replay.addEventListener('click', start);
-let timer; addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(() => { resize(); if (shown) { draw(T, 0); place(); } }, 150); });
+// seen in headless Chrome: these keys on a locked page starve the film of frames
+addEventListener('keydown', (e) => { if (!shown && ['End', 'Home', 'PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', ' '].includes(e.key)) e.preventDefault(); });
+let timer, place0 = null; addEventListener('resize', () => { place0 ??= S; clearTimeout(timer); timer = setTimeout(() => { const at = place0; place0 = null;
+  if (S > 0.6 && innerWidth === size.w && Math.abs(innerHeight - size.h) < 130) return;   // a phone's address bar sliding away
+  resize(); placed = false; if (shown) { S = at; jump(at * unit); draw(T, 0); settle(); } }, 150); });   // a screen is now a different number of pixels: stay at the same moment of the story
 
 function tick(now) {
   const dt = Math.min((now - last) / 1000, 1 / 20); last = now; T += dt;
   pointer.sx += (pointer.x - pointer.sx) * 0.04; pointer.sy += (pointer.y - pointer.sy) * 0.04; pointer.gust *= Math.exp(-dt * 1.6);
-  draw(T, dt); if (!shown && story(T) > END - 0.9) show(true);
+  lenis?.raf(now);
+  if (shown) { S = scrollY / unit; settle(); }   // Lenis already glides the page; easing S again would let the picture trail the text
+  draw(T, dt); if (!shown && script(T) > END - 0.9) show(true);
   requestAnimationFrame(tick);
 }
 
@@ -196,7 +257,8 @@ const loading = document.querySelector('#loading');
 build();
 if (frozen !== null) {
   if (await ready && frozen < 6) { await new Promise((r) => { onFrame = () => { if (Math.abs(shown24 - filmAt(frozen) * 24) < 1.6) r(); }; film.currentTime = filmAt(frozen) + 0.02; setTimeout(r, 3000); }); }
-  T = frozen; draw(Math.max(0, T - 1 / 60), 1 / 60); draw(T, 1 / 60); if (story(T) > END - 0.9) show(true);
+  T = frozen; draw(Math.max(0, T - 1 / 60), 1 / 60); draw(T, 1 / 60); if (script(T) > END - 0.9) show(true);
+  if (held !== null) { S = held; for (let i = 20; i >= 0; i--) { S = held - i * 0.004; draw(T - i / 60, 1 / 60); } }
   document.fonts.ready.then(() => { window.__ready = true; });
 } else {
   // time a few real frames on this machine, starting from the lightest regular tier, and climb while the next one
@@ -206,11 +268,11 @@ if (frozen !== null) {
   const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   // the fastest of several frames: other busy tabs must not talk us into a blurry picture
   const cost = () => { draw(11, 1 / 60); sync(); let best = 1e9; for (let i = 0; i < 10; i++) { const t = performance.now(); draw(14 + i * 0.4, 1 / 60); draw(14.2 + i * 0.4, 1 / 60); sync(); best = Math.min(best, (performance.now() - t) / 2); if (i > 1 && best > 2 * SLOW) break; } return best; };
-  warming = true; draw(1, 1 / 60); draw(7, 1 / 60); draw(9, 1 / 60); warming = false;            // compile the opening too, so it does not stutter
+  warming = true; draw(1, 1 / 60); draw(7, 1 / 60); draw(9, 1 / 60); under.render(LINE); warming = false;            // compile the opening too, so it does not stutter
   let ms = cost();
   if (auto && ms > SLOW) { tier++; build(); draw(11, 1 / 60); }            // not timed again; the draw compiles its lens
   while (auto && tier > 0 && ms <= LIMIT) { tier--; build(); const up = cost(); if (up > LIMIT) { tier++; build(); break; } ms = up; }
   root.dataset.tier = tier; root.dataset.ms = ms.toFixed(1);
-  if (calm) { T = 20; draw(T, 0); show(true); } else { if (!(await ready)) first = 5.8; start(); requestAnimationFrame((t) => { last = t; tick(t); }); }
+  if (calm) { T = 20; draw(T, 0); show(true); addEventListener('scroll', () => requestAnimationFrame(() => { S = scrollY / unit; settle(); draw(T, 0); })); } else { if (!(await ready)) first = 5.8; start(); requestAnimationFrame((t) => { last = t; tick(t); }); }
 }
 if (frozen === null) loading.animate({ opacity: 0 }, { duration: 700, easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => loading.remove(); else loading.remove();
