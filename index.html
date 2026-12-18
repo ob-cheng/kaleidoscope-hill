@@ -51,7 +51,7 @@ html { font-size: min(1.1111vh, .625vw); }
   display: none; position: relative; padding-top: 118vh; color: var(--ink); font: 600 1.9rem/1.35 -apple-system, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -.012em; -webkit-font-smoothing: antialiased; }
 .rest #story { display: block; } .still #story { padding-top: 0; background: #030403; }
 /* a section stays on screen for --n sentences, half a screen of scrolling each (STEP in src/story.js) */
-#story section { height: calc(100vh + var(--n, 0) * 50vh); } #story #end { height: 150vh; }
+#story section { height: calc(100vh + var(--n, 0) * 50vh); } #story #end { height: 100vh; }
 .screen { position: sticky; top: 0; height: 100vh; overflow: hidden; display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); padding: 5.4rem 0 8rem; }
 .top, .say { margin: 0 max(2.4rem, calc(50vw - 70rem * var(--s, 1))); } .top { display: flex; justify-content: space-between; align-items: center; }
 #story .top h2 { font-size: 2.1rem; font-weight: 600; color: var(--dim); }
@@ -101,7 +101,9 @@ html.shut canvas { clip-path: circle(0 at 50% 68%); } html.dawn canvas { clip-pa
 #rail { position: fixed; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: .6rem; padding: 0 2.4rem 2.2rem; font: 600 max(13px, 1.7rem)/1 -apple-system, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; opacity: 0; visibility: hidden; transition: opacity .5s, visibility 0s .5s; }
 #rail.on { opacity: 1; visibility: visible; transition: opacity .5s; }
 #rail a { position: relative; padding: 1rem 1.6rem; color: #9b9ba4; text-decoration: none; white-space: nowrap; } #rail a:hover, #rail a[aria-current=true] { color: #fff; } #rail a:focus-visible { outline: 2px solid #fff; border-radius: .6rem; }
-#rail a::before, #rail a[aria-current=true]::after { content: ""; position: absolute; left: 1.6rem; right: 1.6rem; bottom: 0; height: 2px; background: #3a3a42; } #rail a[aria-current=true]::after { background: #fff; transform: scaleX(var(--p, 0)); transform-origin: 0 50%; }
+#rail a::before, #rail a[aria-current=true]::after { content: ""; position: absolute; left: 1.6rem; right: 1.6rem; bottom: 0; height: 2px; background: #3a3a42; } #rail a[aria-current=true]::after { background: #fff; clip-path: inset(0 calc(100% - 100% * var(--p, 0)) 0 0); transition: clip-path .5s; }
+/* the line under the current chapter is cut into one piece per sentence */
+#rail a[aria-current=true]::before, #rail a[aria-current=true]::after { --piece: calc((100% + .5rem) / var(--n, 1)); -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(var(--piece) - .5rem), #0000 0 var(--piece)); mask: repeating-linear-gradient(90deg, #000 0 calc(var(--piece) - .5rem), #0000 0 var(--piece)); }
 #skip { position: fixed; right: 3vw; bottom: 3.4vh; font: 500 15px/1 system-ui, sans-serif; color: #fff; background: #0d1c1299; border: 1px solid #ffffff59; border-radius: 99px; padding: .75em 1.2em; cursor: pointer; } #skip:focus-visible { outline: 2px solid #fff; outline-offset: 3px; } .rest #skip, .still #skip { display: none; }
 /* upright phones: the camera travels across a region that would be too small to read (frame() in src/camera.js) */
 @media (max-aspect-ratio: 1/1) { html { font-size: max(.625vw, min(.86vh, 7.6px)); } .say { font-size: 4.9rem; } .top { flex-wrap: wrap; gap: 1rem 2rem; } .key { gap: 1.8rem; } #story #end .screen { padding-top: 6vh; } #tell { font-size: 16px; line-height: 1.6; margin-top: 1.6vh; } .do { gap: .5em; margin-top: 1.2vh; } .do button { font-size: 15px; padding: .65em 1em; } #tell small { font-size: 13px; line-height: 1.35; } #rail { gap: .4rem; } #rail a { flex: 1; padding: 1rem 0; font-size: 0; } #rail a[aria-current=true] { font-size: 13px; flex: 0 1 auto; } #rail a::before, #rail a[aria-current=true]::after { left: 0; right: 0; } }

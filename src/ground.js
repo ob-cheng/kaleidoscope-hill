@@ -24,7 +24,7 @@ function createRoots() {
       for (const s of [-1, 1]) { P.push(px + nx * s * hw, py + ny * s * hw, 0); C.push(fade); }
       if (i) { const k = start + i * 2; idx.push(k - 2, k - 1, k, k, k - 1, k + 1); }
       if (kids && i > 2 && t < 0.8 && R() < 0.10) root(px, py, b + (R() < 0.5 ? -1 : 1) * lerp(0.3, 0.8, R()), len * lerp(0.12, 0.40, R()), w * 0.5, kids - 1, fade * 0.85); } };
-  for (let i = 0; i < 74; i++) { const x = (i + R()) / 74 * 2.6 - 1.3, n = 2 + Math.floor(R() * 4); for (let k = 0; k < n; k++) root(x + (R() - 0.5) * 0.03, 0.004 - R() * 0.012, -Math.PI / 2 + (R() - 0.5) * 1.0, lerp(0.05, 0.44, Math.pow(R(), 1.9)), lerp(0.0003, 0.0010, R()), 2, 1); }
+  for (let i = 0; i < 100; i++) { const x = (i + R()) / 74 * 2.6 - 1.3, n = 2 + Math.floor(R() * 4); for (let k = 0; k < n; k++) root(x + (R() - 0.5) * 0.03, 0.004 - R() * 0.012, -Math.PI / 2 + (R() - 0.5) * 1.0, lerp(0.05, 0.44, Math.pow(R(), 1.9)), lerp(0.0003, 0.0010, R()), 2, 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aF', new THREE.Float32BufferAttribute(C, 1)); g.setIndex(idx);
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false, 
     vertexShader: 'attribute float aF; varying float f; varying vec2 p; void main(){ f=aF; p=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
@@ -71,12 +71,13 @@ export function createGround(renderer) {
       void main(){ vec2 q=(p+.5)*vec2(2.,1.); float c=fbm(q*vec2(15.,19.)), f=fbm(q*88.+4.), s=.26+1.15*c*c+.8*f*f+.45*spot(mat2(.8,.6,-.6,.8)*q*58.)+.6*spot(mat2(.6,-.8,.8,.6)*q*23.)*step(.6,h2(floor(q*7.)))*.7; gl_FragColor=vec4(vec3(s*.5),1.); }`, {}, { transparent: false }); s.add(m);
     const was = renderer.getRenderTarget(); renderer.setRenderTarget(grain); renderer.render(s, cam); renderer.setRenderTarget(was); }
 
-  const uS = { tSoil: v(grain.texture), uLine: v(-1), uCam: v(new THREE.Vector3(0, SEE, 0)) };
-  const soil = sheet(NOISE + /* glsl */`uniform float uLine; uniform vec3 uCam; uniform sampler2D tSoil;
-    // the meadow is not quite flat along the cut: where it rises, the soil has to rise with it (GROUND in meadow.js, at z = 1.2)
-    float rise(float x){ float m=smoothstep(3.,16.,length(vec2(x,1.2))); return max(0.,m*(.45*sin(x*.13+1.)*.9913+2.5*sin(x*.045+.036)*.5898-.4)); }
-    void main(){ float base=uLine+uCam.z*rise(uCam.x+p.x*uCam.y)/uCam.y+.011+.008*(fbm(vec2(p.x*7.,2.))-.5), edge=base+.007*(fbm(vec2(p.x*70.,5.))-.5)+.003*(n2(vec2(p.x*330.,1.))-.5), k=edge-p.y, a=smoothstep(-.0012,.0012,k); if(a<=0.) discard;
-    float kk=max(base-p.y,0.), day=exp(-kk*8.), s=texture2D(tSoil,vec2(p.x*.5,p.y-uLine)).r*2.; vec3 c=mix(vec3(.018,.013,.009),vec3(.074,.044,.022),day)*s*mix(.10,1.45,day)+vec3(.05,.06,.018)*exp(-kk*120.)*s; c*=exp(-max(kk-.08,0.)*5.)*smoothstep(.75,.5,kk);
+  const uS = { tSoil: v(grain.texture), uLine: v(-1), uCam: v(new THREE.Vector4(0, SEE, 0, 1.2)) };
+  const soil = sheet(NOISE + /* glsl */`uniform float uLine; uniform vec4 uCam; uniform sampler2D tSoil;
+    // the meadow is not quite flat along the cut: where it rises, the soil has to rise with it (GROUND in meadow.js; the cut is at z = uCam.w)
+    float rise(float x){ float z=uCam.w, m=smoothstep(3.,16.,length(vec2(x,z))); return max(0.,m*(.45*sin(x*.13+1.)*cos(z*.11)+2.5*sin(x*.045+z*.03)*cos(z*.05-1.)-.4)); }
+    // x is a place in the ground, not on the screen: the camera moves sideways on its way down, and the soil has to pass by with the grass
+    void main(){ float x=p.x+uCam.x/uCam.y, base=uLine+uCam.z*rise(x*uCam.y)/uCam.y+.011+.008*(fbm(vec2(x*7.,2.))-.5), edge=base+.007*(fbm(vec2(x*70.,5.))-.5)+.003*(n2(vec2(x*330.,1.))-.5), k=edge-p.y, a=smoothstep(-.0012,.0012,k); if(a<=0.) discard;
+    float kk=max(base-p.y,0.), day=exp(-kk*8.), s=texture2D(tSoil,vec2(x*.5,p.y-uLine)).r*2.; vec3 c=mix(vec3(.018,.013,.009),vec3(.074,.044,.022),day)*s*mix(.10,1.45,day)+vec3(.05,.06,.018)*exp(-kk*120.)*s; c*=exp(-max(kk-.08,0.)*5.)*smoothstep(.75,.5,kk);
     gl_FragColor=vec4(mix(vec3(.0118,.0157,.0118),toS(film(c*1.15)),smoothstep(.78,.5,kk)),a); }`, uS);
   const roots = createRoots(); roots.renderOrder = 1; scene.add(soil, roots);
   const uR = { uGrow: v(0), uTip: v(0) };
@@ -96,6 +97,7 @@ export function createGround(renderer) {
     plant(from, ups) { story.geometry.dispose(); story.geometry = storyRoot(from, ups); },
     // grow: 0..1 reaches the first place, ..2 the rest; tip: 1 while it is on the move
     grow(g, tip) { uR.uGrow.value = g; uR.uTip.value = tip; },
-    render(line, camX = 0, level = 0) { uS.uLine.value = line; uS.uCam.value.set(camX, SEE, level); story.position.set(-camX / SEE, line, 0); story.visible = uR.uGrow.value > 0; roots.position.y = line; renderer.setScissorTest(false); renderer.setRenderTarget(null); renderer.render(scene, stage); },
+    // level: how much of the ground's rise shows; z: where the cut is
+    render(line, camX = 0, level = 0, z = 1.2) { uS.uLine.value = line; uS.uCam.value.set(camX, SEE, level, z); story.position.set(-camX / SEE, line, 0); story.visible = uR.uGrow.value > 0; roots.position.set(-camX / SEE, line, 0); renderer.setScissorTest(false); renderer.setRenderTarget(null); renderer.render(scene, stage); },
   };
 }

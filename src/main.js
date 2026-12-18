@@ -5,7 +5,6 @@ import { createChamber } from './chamber.js';
 import { createPost, createMotes } from './post.js';
 import track from './eye-track.js';
 import { createGround, ease, LINE, NEAR, SEE } from './ground.js';
-import Lenis from '../vendor/lenis.mjs';
 import { goTo, refresh, setGlide, STEP } from './story.js';
 
 // The film is cut on two clocks. T is real seconds. script(T) is the position in the
@@ -24,10 +23,9 @@ let S = 0, unit = innerHeight; const held = query.has('s') ? +query.get('s') : n
 history.scrollRestoration = 'manual';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const root = document.documentElement, canvas = document.querySelector('canvas'), replay = document.querySelector('#replay');
-// a mouse wheel moves the page in steps; Lenis glides it instead. Touch keeps the phone's own scrolling.
-const lenis = calm || frozen !== null ? null : new Lenis({ lerp: 0.09 });
-// a chosen move (a link, a key, a clicker) glides there and is not pulled anywhere afterwards
-setGlide((y) => { if (!lenis) return scrollTo(0, y); gliding = true; lenis.scrollTo(y, { duration: clamp(0.5 + 0.35 * Math.abs(y - scrollY) / innerHeight, 0.8, 1.8), easing: (t) => t < 0.5 ? 4 * t * t * t : 1 - (2 - 2 * t) ** 3 / 2, onComplete: () => { gliding = false; } }); });
+// every move through the story (src/story.js decides where to) is a glide, stepped along in tick(). Returns how long it takes
+let glide = null;
+setGlide((to) => { if (calm || frozen !== null) { scrollTo(0, to); return 0; } const ms = 1000 * clamp(0.5 + 0.6 * Math.abs(to - scrollY) / innerHeight, 0.8, 1.8); glide = { from: scrollY, to, ms }; return ms; });
 // The page ends where it began: on the last screen the meadow is back, behind an opening that widens like the one in the film.
 // Where the story is: the meadow again at the end, otherwise how far down we are
 const finale = document.querySelector('#end');
@@ -81,25 +79,7 @@ function camX() {
 }
 function under0(s) { const x = s - shot.from; shot.truck = clamp(x, 0, shot.hold); return s < 1.12 ? s : x < shot.hold ? 1.12 : 1.12 + x - shot.hold; }
 function depth() { seen = scrollY / unit; const k = shown ? 1 - finale.getBoundingClientRect().top / innerHeight : 0, end = k > 0.25; root.classList.toggle('shut', end); root.classList.toggle('dawn', k > 0.96); return end ? 0 : under0(scrollY / unit); }
-const jump = (y) => { lenis?.reset(); scrollTo(0, y); };
-
-// Once the page comes to rest it is pulled onto a screen. Each screen holds still for a stretch of scrolling, and anywhere
-// in that stretch is fine. The descent from the meadow is always finished in the way it was going; between two screens
-// the page is only pulled when it stopped within 30% of a screen of one of them.
-let snapping = 0, gliding = false;
-function snap() {
-  const y = scrollY, h = innerHeight, holds = [[0, 0], ...[...document.querySelectorAll('#story section')].map((s) => { const r = s.getBoundingClientRect(); return [r.top + y, r.bottom + y - h]; })];
-  const i = holds.findIndex(([a]) => a > y + 1); if (i < 1 || y <= holds[i - 1][1] + 1) return;
-  const a = holds[i - 1][1], b = holds[i][0], down = i === 1 ? (lenis.direction ? lenis.direction > 0 : y - a > b - y) : y - a > b - y;
-  if (i > 1 && Math.min(y - a, b - y) > 0.3 * h) return;
-  const to = down ? b : a;
-  gliding = true; lenis.scrollTo(to, { duration: Math.min(1.8, 0.5 + 0.6 * Math.abs(to - y) / h), easing: (t) => t < 0.5 ? 4 * t * t * t : 1 - (2 - 2 * t) ** 3 / 2, onComplete: () => { gliding = false; } });
-}
-// any new wheel or touch input cancels a pull, waiting or under way
-lenis?.on('virtual-scroll', () => { clearTimeout(snapping); snapping = 0; gliding = false; });
-// a glide eases out for a long time over its last few pixels: pull as soon as it is nearly there, not once it has stopped
-lenis?.on('scroll', () => { if (gliding || snapping || lenis.isTouching || lenis.isStopped) return;
-  if (lenis.isScrolling === false || lenis.isScrolling === 'smooth' && Math.abs(lenis.targetScroll - lenis.animatedScroll) < 4) snapping = setTimeout(() => { snapping = 0; snap(); }, 120); });
+const jump = (y) => { glide = null; scrollTo(0, y); };
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
 const ramp = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
@@ -191,12 +171,12 @@ function pose(T) {
 function sink(s) {
   const d = ease(s, 0, 1.12), a0 = Math.asin(-look.y), fov0 = rest.fov * Math.PI / 360, y0 = pos.y, z0 = pos.z - y0 / Math.tan(a0 + fov0) + 0.4;
   camera.position.set(lerp(pos.x, camX(), d), lerp(y0, 0.62, d), lerp(pos.z, 10.4, d)); const a = lerp(a0, 0, d);
-  camera.rotation.set(-a, Math.atan2(-look.x, -look.z) * (1 - d), 0, 'YXZ'); camera.fov = lerp(rest.fov, 37, d);
-  const p = camera.position, n = p.y * Math.sin(a) + (p.z - lerp(z0, 1.2, d)) * Math.cos(a), see = 2 * Math.tan(camera.fov * Math.PI / 360), x = Math.max(0, s - 1.12), shift = d * (LINE + 0.1007) + (x < 0.2 ? x * x * 2.5 : x - 0.1);
+  cutZ = lerp(z0, 1.2, d); camera.rotation.set(-a, Math.atan2(-look.x, -look.z) * (1 - d), 0, 'YXZ'); camera.fov = lerp(rest.fov, 37, d);
+  const p = camera.position, n = p.y * Math.sin(a) + (p.z - cutZ) * Math.cos(a), see = 2 * Math.tan(camera.fov * Math.PI / 360), x = Math.max(0, s - 1.12), shift = d * (LINE + 0.1007) + (x < 0.2 ? x * x * 2.5 : x - 0.1);
   camera.near = Math.max(0.1, n); camera.setViewOffset(innerWidth, innerHeight, 0, shift * innerHeight, innerWidth, innerHeight); camera.updateMatrixWorld(); pos.copy(p);
   return (n * Math.sin(a) - p.y) / Math.cos(a) / (n * see) + shift;
 }
-let black = false;
+let black = false, cutZ = 1.2;
 
 // The filmed eye. It plays at life speed through the blink, then slows while we move in.
 const film = document.createElement('video'); Object.assign(film, { src: 'media/eye-blink.mp4', muted: true, playsInline: true, preload: 'auto', width: 1920, height: 1080 });
@@ -266,7 +246,7 @@ function draw(clock, dt) {
   renderer.shadowMap.needsUpdate = frozen !== null || dt === 0 || (beat ^= 1) === 1;       // grass shadows at half rate are indistinguishable
   if (field) { renderer.setRenderTarget(post.target); renderer.clear(); renderer.render(scene, camera); }
   post.render(camera, field, glass);
-  if (S > 0) under.render(line + 0.016 * (1 - d), camera.position.x, d ** 8);
+  if (S > 0) under.render(line + 0.016 * (1 - d), camera.position.x, 1 / Math.cos(camera.rotation.x), cutZ);
 }
 
 // the replay button sits on the kaleidoscope itself
@@ -286,7 +266,7 @@ addEventListener('pointermove', (e) => {
 });
 let placed = false;
 let hash = location.hash.slice(1);   // a link straight to a chapter skips the film
-function show(on) { shown = on; placed = false; if (!on) { lenis?.stop(); jump(0); S = 0; } root.classList.toggle('rest', on); if (on) { lenis?.start(); unit = document.querySelector('main').offsetHeight; refresh(); compose(); if (held !== null) jump(held * unit); else if (hash && goTo(hash, jump)) hash = ''; } settle(); }
+function show(on) { shown = on; placed = false; if (!on) { jump(0); S = 0; } root.classList.toggle('rest', on); if (on) { unit = document.querySelector('main').offsetHeight; refresh(); compose(); if (held !== null) jump(held * unit); else if (hash && goTo(hash, jump)) hash = ''; } settle(); }
 // the replay button lies on the kaleidoscope, so it only works while that is where it was measured
 function settle() { replay.disabled = !shown || scrollY > 0.15 * unit; root.classList.toggle('under', scrollY > 0.04 * unit); if (shown && S === 0 && !placed) { placed = true; place(); } }
 replay.addEventListener('click', start);
@@ -299,8 +279,8 @@ let timer, place0 = null; addEventListener('resize', () => { place0 ??= seen; cl
 function tick(now) {
   const dt = Math.min((now - last) / 1000, 1 / 20); last = now; T += dt;
   pointer.sx += (pointer.x - pointer.sx) * 0.04; pointer.sy += (pointer.y - pointer.sy) * 0.04; pointer.gust *= Math.exp(-dt * 1.6);
-  lenis?.raf(now);
-  if (shown) { S = depth(); settle(); }   // Lenis already glides the page; easing S again would let the picture trail the text
+  if (glide) { glide.at ??= now; const x = clamp((now - glide.at) / glide.ms, 0, 1); scrollTo(0, lerp(glide.from, glide.to, x < 0.5 ? 4 * x * x * x : 1 - (2 - 2 * x) ** 3 / 2)); if (x === 1) glide = null; }
+  if (shown) { S = depth(); settle(); }   // the page already glides; easing S again would let the picture trail the text
   tend(dt); draw(T, dt); if (!shown && script(T) > END - 0.9) show(true);
   requestAnimationFrame(tick);
 }
