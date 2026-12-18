@@ -5,7 +5,8 @@ import * as THREE from 'three';
 let seed = 77; const R = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 const { lerp, clamp } = THREE.MathUtils;
 export const ease = (t, a, b) => { const x = clamp((t - a) / (b - a), 0, 1); return x * x * x * (x * (x * 6 - 15) + 10); };
-export const LINE = 0.262;                                        // where the ground sits once the camera has levelled out
+export const LINE = 0.09;                                         // where the ground sits once the camera has levelled out
+export const NEAR = 9.2, SEE = 2 * Math.tan(37 * Math.PI / 360) * NEAR;   // how far away the cut then is, and how many units of meadow fit the screen's height there
 
 const NOISE = /* glsl */`
 float h2(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -31,6 +32,35 @@ function createRoots() {
   m.frustumCulled = false; return m;
 }
 
+// The one root that tells the plan. It starts under the kaleidoscope, travels under the ground and comes up at each place in
+// `ups`. Drawn in meadow units along the cut (x across, y = depth below the surface) and revealed along its length, the way
+// THREE.MeshLine reveals a line: every corner knows how far along it is (aG) and the shader hides what lies past uGrow.
+// aG runs 0..1 up to the first place, and 1..2 for the rest.
+function storyRoot(from, ups) {
+  const P = [], G = [], S = [], idx = [], V = THREE.Vector3, v = (x, y) => new V(x, y, 0); seed = 4211;
+  const tube = (pts, n, g0, g1, w0, w1, taper = 0) => {
+    const c = new THREE.CatmullRomCurve3(pts, false, 'centripetal').getSpacedPoints(n), start = P.length / 3;
+    c.forEach((p, i) => { const t = i / n, q = c[Math.min(i + 1, n)], o = c[Math.max(i - 1, 0)], dx = q.x - o.x, dy = q.y - o.y, l = Math.hypot(dx, dy) || 1, hw = lerp(w0, w1, t) * (taper ? Math.pow(1 - t, taper) : 1 + 0.2 * Math.sin(t * 31 + n) * Math.sin(t * 13.7 + 2) + 0.1 * Math.sin(t * 83)) + 0.0015;
+      for (const s of [-1, 1]) { P.push(p.x - dy / l * s * hw, p.y + dx / l * s * hw, 0); G.push(lerp(g0, g1, t)); S.push(s); }
+      if (i) { const k = start + i * 2; idx.push(k - 2, k - 1, k, k, k - 1, k + 1); } });
+    return c;
+  };
+  const hairs = (c, g0, g1, every, len) => { for (let i = 6; i < c.length - 8; i += every + Math.floor(R() * every)) {
+    const p = c[i], g = lerp(g0, g1, i / (c.length - 1)), side = R() < 0.72 ? -1 : 1, l = len * lerp(0.4, 1, R()), a = lerp(0.25, 1.1, R()) * (R() < 0.5 ? -1 : 1);
+    tube([p, v(p.x + Math.sin(a) * l * 0.4, p.y + side * l * 0.45), v(p.x + Math.sin(a) * l * 0.75 + (R() - 0.5) * 0.08, p.y + side * l * 0.8), v(p.x + Math.sin(a) * l, p.y + side * l)].map((q) => (q.y = Math.min(q.y, -0.03), q)), 14, g, g + 0.07, 0.009, 0.004, 0.9); } };
+  const first = ups[0], span = first - from, deep = (t) => -(0.46 + 0.13 * Math.sin(t * 5.3 + 1.2) + 0.06 * Math.sin(t * 12.1));
+  const main = [v(from - 0.25, -0.03), v(from, -0.13), v(from + 0.1 * span, -0.33), v(from + 0.2 * span, -0.42)]; for (let t = 0.3; t < 0.88; t += 0.145) main.push(v(from + t * span, deep(t)));
+  main.push(v(first - 0.2, -0.5), v(first - 0.04, -0.27), v(first, 0.02));
+  hairs(tube(main, 260, 0, 1, 0.011, 0.04), 0, 1, 9, 0.42);
+  // further on, the same root runs under the later ones and sends each of them up in turn
+  const run = [v(first - 0.12, -0.42), v(first + 0.35, -0.56)], last = ups.at(-1); for (let x = first + 0.9; x < last - 0.3; x += 0.75) run.push(v(x, -0.5 - 0.09 * Math.sin(x * 2.3)));
+  run.push(v(last - 0.16, -0.4), v(last - 0.03, -0.2), v(last, 0.02));
+  const c = tube(run, 220, 1, 1.9, 0.03, 0.017); hairs(c, 1, 1.9, 13, 0.3);
+  for (const x of ups.slice(1, -1)) { const i = c.findIndex((p) => p.x > x - 0.14), p = c[i]; tube([p, v(x - 0.05, p.y * 0.55), v(x, 0.02)], 26, 1 + 0.9 * i / 220, 1 + 0.9 * i / 220 + 0.1, 0.022, 0.016); }
+  const g = new THREE.BufferGeometry(), add = (k, a, n) => g.setAttribute(k, new THREE.Float32BufferAttribute(a, n)); add('position', P, 3); add('aG', G, 1); add('aS', S, 1); g.setIndex(idx);
+  return g;
+}
+
 export function createGround(renderer) {
   const stage = new THREE.OrthographicCamera(-1, 1, 0.5, -0.5, -10, 10), scene = new THREE.Scene(), plane = new THREE.PlaneGeometry(1, 1), v = (x) => ({ value: x });
   const sheet = (fs, uniforms, o = {}) => { const m = new THREE.Mesh(plane, new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms, vertexShader: 'varying vec2 p; void main(){ vec4 w=modelMatrix*vec4(position,1.); p=w.xy; gl_Position=projectionMatrix*viewMatrix*w; }', fragmentShader: 'varying vec2 p;\n' + fs, ...o })); m.frustumCulled = false; return m; };
@@ -41,14 +71,31 @@ export function createGround(renderer) {
       void main(){ vec2 q=(p+.5)*vec2(2.,1.); float c=fbm(q*vec2(15.,19.)), f=fbm(q*88.+4.), s=.26+1.15*c*c+.8*f*f+.45*spot(mat2(.8,.6,-.6,.8)*q*58.)+.6*spot(mat2(.6,-.8,.8,.6)*q*23.)*step(.6,h2(floor(q*7.)))*.7; gl_FragColor=vec4(vec3(s*.5),1.); }`, {}, { transparent: false }); s.add(m);
     const was = renderer.getRenderTarget(); renderer.setRenderTarget(grain); renderer.render(s, cam); renderer.setRenderTarget(was); }
 
-  const uS = { tSoil: v(grain.texture), uLine: v(-1) };
-  const soil = sheet(NOISE + /* glsl */`uniform float uLine; uniform sampler2D tSoil; void main(){ float base=uLine+.011+.008*(fbm(vec2(p.x*7.,2.))-.5), edge=base+.007*(fbm(vec2(p.x*70.,5.))-.5)+.003*(n2(vec2(p.x*330.,1.))-.5), k=edge-p.y, a=smoothstep(-.0012,.0012,k); if(a<=0.) discard;
+  const uS = { tSoil: v(grain.texture), uLine: v(-1), uCam: v(new THREE.Vector3(0, SEE, 0)) };
+  const soil = sheet(NOISE + /* glsl */`uniform float uLine; uniform vec3 uCam; uniform sampler2D tSoil;
+    // the meadow is not quite flat along the cut: where it rises, the soil has to rise with it (GROUND in meadow.js, at z = 1.2)
+    float rise(float x){ float m=smoothstep(3.,16.,length(vec2(x,1.2))); return max(0.,m*(.45*sin(x*.13+1.)*.9913+2.5*sin(x*.045+.036)*.5898-.4)); }
+    void main(){ float base=uLine+uCam.z*rise(uCam.x+p.x*uCam.y)/uCam.y+.011+.008*(fbm(vec2(p.x*7.,2.))-.5), edge=base+.007*(fbm(vec2(p.x*70.,5.))-.5)+.003*(n2(vec2(p.x*330.,1.))-.5), k=edge-p.y, a=smoothstep(-.0012,.0012,k); if(a<=0.) discard;
     float kk=max(base-p.y,0.), day=exp(-kk*8.), s=texture2D(tSoil,vec2(p.x*.5,p.y-uLine)).r*2.; vec3 c=mix(vec3(.018,.013,.009),vec3(.074,.044,.022),day)*s*mix(.10,1.45,day)+vec3(.05,.06,.018)*exp(-kk*120.)*s; c*=exp(-max(kk-.08,0.)*5.)*smoothstep(.75,.5,kk);
     gl_FragColor=vec4(mix(vec3(.0118,.0157,.0118),toS(film(c*1.15)),smoothstep(.78,.5,kk)),a); }`, uS);
   const roots = createRoots(); roots.renderOrder = 1; scene.add(soil, roots);
+  const uR = { uGrow: v(0), uTip: v(0) };
+  const story = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false, uniforms: uR,
+    vertexShader: 'attribute float aG, aS; varying float g, s; varying vec2 p; void main(){ g=aG; s=aS; p=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    // lit like a round thing from above, paler than the grass roots around it, with a pale growing tip
+    fragmentShader: NOISE + `uniform float uGrow, uTip; varying float g, s; varying vec2 p; void main(){ float seen=smoothstep(0.,.012,uGrow-g); if(seen<=0.) discard;
+      float day=exp(p.y*1.25), rnd=sqrt(max(0.,1.-s*s)), top=.5+.5*s, tip=exp(-pow((uGrow-g)/.035,2.))*uTip;
+      float skin=(.66+.5*n2(p*vec2(26.,70.)))*(.82+.3*n2(vec2(g*420.,s*1.5)))*(1.-.3*smoothstep(.55,.9,n2(vec2(g*95.,3.))));
+      vec3 c=vec3(.33,.235,.13)*day*(.12+.6*rnd+.52*top*rnd)*skin+vec3(.8,.62,.36)*tip*.45;
+      gl_FragColor=vec4(toS(film(c)),seen*smoothstep(1.,.72,abs(s))); }` }));
+  story.frustumCulled = false; story.renderOrder = 2; story.scale.set(1 / SEE, 1 / SEE, 1); scene.add(story);
   return {
     resize(A) { stage.left = -A / 2; stage.right = A / 2; stage.updateProjectionMatrix(); soil.scale.set(A, 1, 1); },
     // line: the height of the surface. It is drawn on top of whatever is on the screen
-    render(line) { uS.uLine.value = line; roots.position.y = line; renderer.setScissorTest(false); renderer.setRenderTarget(null); renderer.render(scene, stage); },
+    // where the story root starts and comes up, in meadow units along the cut
+    plant(from, ups) { story.geometry.dispose(); story.geometry = storyRoot(from, ups); },
+    // grow: 0..1 reaches the first place, ..2 the rest; tip: 1 while it is on the move
+    grow(g, tip) { uR.uGrow.value = g; uR.uTip.value = tip; },
+    render(line, camX = 0, level = 0) { uS.uLine.value = line; uS.uCam.value.set(camX, SEE, level); story.position.set(-camX / SEE, line, 0); story.visible = uR.uGrow.value > 0; roots.position.y = line; renderer.setScissorTest(false); renderer.setRenderTarget(null); renderer.render(scene, stage); },
   };
 }

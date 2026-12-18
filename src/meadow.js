@@ -17,6 +17,7 @@ uniform vec2 uCenter;
 uniform vec3 uTubeA, uTubeB;
 uniform float uTubeR;
 uniform vec4 uBrush;      // xz position of the cursor gust, strength, radius
+uniform float uPart;      // 1 once the camera is down at ground level: the grass in front of the kaleidoscope lies low
 attribute vec2 aRoot;
 attribute vec4 aRnd;
 varying vec3 vCol;
@@ -82,6 +83,7 @@ Plant plant(float Hmin, float Hmax, float lean, float stiff){
   H *= mix(1.,.2,under); 
   float press = near*step(.22,aRnd.w);
   H *= mix(1.,.62,press)*mix(1.,.62,sight(r,2.1));
+  H *= mix(1.,.42,uPart*(1.-smoothstep(uTubeR+.5,uTubeR+1.7,td))*smoothstep(-.1,.25,nv.y));
   dir = normalize(mix(dir,out2,press*.8)+1e-4);
   L = mix(L,max(L,.85),press);
 
@@ -310,6 +312,38 @@ function daisy() {
   return assemble(parts);
 }
 
+// a field poppy, the red of the kaleidoscope's lacquer: four broad petals cupped around a dark eye
+function poppy() {
+  const parts = [stem(0.013, 0x5f8a35, 10)], dark = new THREE.Color(0x1d0406), R = rng(31);
+  const crumpled = (len, wid, cup, rotY) => { const g = new THREE.PlaneGeometry(1, 1, 10, 8), p = g.attributes.position, f = [R() * 6, R() * 6, R() * 6];
+    for (let i = 0; i < p.count; i++) { const u = p.getX(i) + 0.5, v = p.getY(i) * 2, w = wid * Math.pow(Math.sin(Math.PI * Math.min(1, 0.1 + u * 0.84)), 0.7) * (0.5 + 0.7 * u), edge = u * u;
+      p.setXYZ(i, u * len * (1 - 0.07 * edge * Math.cos(v * 6 + f[0])), cup * u * u * len + 0.16 * wid * v * v + edge * len * (0.07 * Math.sin(v * 5 + f[1]) + 0.04 * Math.sin(v * 11 + f[2])), v * w * 0.5); }
+    g.rotateY(rotY); g.computeVertexNormals(); return g; };
+  for (let k = 0; k < 4; k++) parts.push([crumpled(0.26, k % 2 ? 0.34 : 0.42, k % 2 ? 0.8 : 0.5, k * 1.5708 + 0.4), 1, (c, x, y, z) => { const r = Math.hypot(x, z) / 0.25, vein = 0.5 + 0.5 * Math.sin(Math.atan2(z, x) * 34); c.set(k % 2 ? 0xb01216 : 0xd01e19).lerp(new THREE.Color(0xf04a2e), Math.max(0, r - 0.5) * 1.1).multiplyScalar(1 - 0.16 * vein * vein * (1 - r * 0.6)).lerp(dark, Math.max(0, 1 - r / 0.3)); }, 1]);
+  parts.push([new THREE.SphereGeometry(0.038, 8, 6).scale(1, 0.85, 1).translate(0, 0.035, 0), 1, 0x44531f, 0.5]);
+  for (let i = 0; i < 16; i++) parts.push([new THREE.ConeGeometry(0.007, 0.06, 3).translate(0, 0.03, 0).rotateZ(-1.0).translate(0.045, 0.03, 0).rotateY(i * 0.3927), 1, 0x17110a, 0.4]);
+  return assemble(parts);
+}
+// The few flowers that stand for releases. Unlike the scattered plants they stand exactly where they are put,
+// and each one grows: aGrow = its full height, and how far it has come (0 nothing, 1 in bloom).
+const BLOOM = /* glsl */`
+attribute float aT; attribute vec3 aColor; attribute float aThin; attribute vec2 aGrow;
+uniform float uSize;
+void build(out vec3 P3, out vec3 N3){
+  vec2 r = rootAt(); float g = aGrow.y, H = aGrow.x*(1.-(1.-g)*(1.-g));
+  vec2 w = windAt(r), dir = normalize(vec2(aRnd.z-.5, 1.));                    // they lean a little towards the camera
+  vec2 disp = dir*sin(.2)*H + w*H*.1 + vec2(-dir.y,dir.x)*sin(uTime*2.1+aRnd.x*40.)*.012*H;
+  float dl = min(length(disp), .9*H);
+  Plant P; P.root = vec3(r.x, ground(r), r.y); P.tip = P.root + vec3(disp.x, sqrt(max(H*H-dl*dl, 0.)), disp.y); P.mid = P.root + vec3(disp.x*.22, H*.62, disp.y*.22);
+  vec3 T = bezT(P,aT); float a = aRnd.x*6.2831853, head = step(.99,aT);
+  T = normalize(T + head*vec3(dir.x*.25,0.,.62));                               // the open flower turns its face to us
+  vec3 X = normalize(cross(T,vec3(sin(a),.02,cos(a)))), Z = cross(X,T); mat3 M = mat3(X,T,Z);
+  vec3 p = bez(P,aT) + M*position*uSize*mix(1.,smoothstep(.45,1.,g),head);     // the head opens once the stem is most of the way up
+  vCol = aColor; vSun = 1.05; vInfo = vec4(aT,0.,max(smoothstep(-.05,1.05,p.y-P.root.y),aThin*.35),aThin);
+  if(g<.002) p = P.root-vec3(0.,50.,0.);
+  vLean = leanOf(p,T); P3 = p; N3 = M*normal;
+}`;
+
 // near, far = how many segments each blade is bent in
 export function createMeadow({ density = 1, near = 7, far = 4 } = {}) {
   const group = new THREE.Group();
@@ -318,7 +352,7 @@ export function createMeadow({ density = 1, near = 7, far = 4 } = {}) {
     uTime: { value: 0 }, uWind: { value: 0.75 }, uCenter: { value: new THREE.Vector2() },
     uTubeA: { value: new THREE.Vector3(-axis.x, TUBE.y - TUBE.pitch * TUBE.half, -axis.z) },
     uTubeB: { value: new THREE.Vector3(axis.x, TUBE.y + TUBE.pitch * TUBE.half, axis.z) },
-    uTubeR: { value: TUBE.r }, uBrush: { value: new THREE.Vector4(0, 0, 0, 1.4) }, uAspect: { value: 1.78 }, uPixel: { value: 0 },
+    uTubeR: { value: TUBE.r }, uPart: { value: 0 }, uBrush: { value: new THREE.Vector4(0, 0, 0, 1.4) }, uAspect: { value: 1.78 }, uPixel: { value: 0 },
   };
   const add = (geo, n, seed, u, body, shadow = true) => {
     const uniforms = { ...shared }; for (const k in u) uniforms[k] = { value: u[k] };
@@ -336,11 +370,14 @@ export function createMeadow({ density = 1, near = 7, far = 4 } = {}) {
   P(whiteClover(), 120, 6, 0.7, 1, [1.0, 1.6, 0.35, 0.35]);
   P(daisy(), 80, 7, 0.75, 1, [1.0, 1.7, 0.35, 0.35]);
 
+  const blooms = add(poppy(), 4, 9, { uTile: 1000, uInner: -1, uOuter: 1e5, uSize: 1 }, BLOOM);
+  blooms.geometry.setAttribute('aGrow', new THREE.InstancedBufferAttribute(new Float32Array(8), 2));
+
   const soil = new THREE.PlaneGeometry(260, 260, 260, 260).rotateX(-Math.PI / 2), sp = soil.attributes.position;
   for (let i = 0; i < sp.count; i++) sp.setY(i, groundHeight(sp.getX(i), sp.getZ(i)));
   soil.computeVertexNormals();
   const soilMat = new THREE.MeshLambertMaterial({ color: 0x1c2410 });
   soilMat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'gl_FragColor = vec4(outgoingLight*.35, 0.);'); };
   const soilMesh = new THREE.Mesh(soil, soilMat); soilMesh.receiveShadow = true; group.add(soilMesh);
-  return { group, uniforms: shared };
+  return { group, uniforms: shared, blooms };
 }
